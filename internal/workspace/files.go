@@ -22,8 +22,13 @@ const (
 // Owner says that rex-workspaces made the worktree, so may remove it. It is
 // written once, when the worktree is made, and never changed.
 type Owner struct {
-	Version int       `json:"version"`
-	Branch  string    `json:"branch,omitempty"` // the branch made with it
+	Version int    `json:"version"`
+	Branch  string `json:"branch,omitempty"` // the branch made with it, by its first name
+	// The commit the branch was made at, and the time between Started and
+	// Created when it was: the first entry of its reflog, which stays with it
+	// through a rename, tells it from another branch of the same name
+	Base    string    `json:"base,omitempty"`
+	Started time.Time `json:"started,omitzero"`
 	Created time.Time `json:"created"`
 }
 

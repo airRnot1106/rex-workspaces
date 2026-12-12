@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,9 +23,12 @@ type Reclaimed struct {
 
 // ReclaimOptions say which tab was closed.
 type ReclaimOptions struct {
-	JudgeOptions
+	// How long to wait for the processes in it to end before keeping it.
+	// Every process counts: the tab is closed by now.
+	Wait time.Duration
 	// The tab whose closing this is. When the worktree has been opened in
-	// another tab since, it is left alone. Empty for a worktree with no tab.
+	// another tab since, it is left alone. Empty only for a worktree that
+	// has no tab recorded.
 	Tab string
 }
 
@@ -36,16 +41,19 @@ func (w *Worktree) Reclaim(o ReclaimOptions) (Reclaimed, error) {
 		return Reclaimed{}, err
 	}
 	defer unlock()
+	if err := w.refresh(); err != nil {
+		return Reclaimed{}, err
+	}
 
 	s, err := w.readState()
 	if err != nil {
 		return Reclaimed{}, err
 	}
-	if o.Tab != "" && s.Tab != o.Tab {
+	if s.Tab != o.Tab {
 		return Reclaimed{Verdict: Verdict{Result: DontTouch}, Skipped: "it is open in another tab"}, nil
 	}
 
-	v := w.judge(o.JudgeOptions)
+	v := w.judge(JudgeOptions{Wait: o.Wait})
 	if v.Result != Removable {
 		if v.Owned {
 			s.Kept, s.KeptAt = v.Reason, time.Now().UTC()
@@ -56,7 +64,7 @@ func (w *Worktree) Reclaim(o ReclaimOptions) (Reclaimed, error) {
 		return Reclaimed{Verdict: v}, nil
 	}
 
-	// Read before the worktree, and its reflog, are gone
+	// Read before the worktree is gone
 	branch, err := w.createdBranch()
 	if err != nil {
 		return Reclaimed{}, err
@@ -71,14 +79,30 @@ func (w *Worktree) Reclaim(o ReclaimOptions) (Reclaimed, error) {
 	if branch == "" {
 		return r, nil
 	}
-	only, err := w.Repo.onlyOn("refs/heads/"+branch, w.Repo.Root, branch)
+	// Git refuses to delete a branch checked out elsewhere, and so does this
+	if list, err := git.Worktrees(w.Repo.Root); err != nil {
+		r.BranchKept = err.Error()
+		return r, nil
+	} else if slices.ContainsFunc(list, func(e git.Worktree) bool { return e.Branch == branch }) {
+		r.BranchKept = "it is checked out in another worktree"
+		return r, nil
+	}
+	// Judged by the commit it is at, and deleted only if it is still there:
+	// Git's own commands don't take this lock, and could move it meanwhile
+	ref := "refs/heads/" + branch
+	head, err := git.Run(w.Repo.Root, "rev-parse", "--verify", ref)
+	if err != nil {
+		r.BranchKept = err.Error()
+		return r, nil
+	}
+	only, err := w.Repo.onlyOn(head, w.Repo.Root, branch)
 	switch {
 	case err != nil:
 		r.BranchKept = err.Error()
 	case only:
 		r.BranchKept = "it has commits that are on no other branch or remote"
 	default:
-		if _, err := git.Run(w.Repo.Root, "branch", "-D", branch); err != nil {
+		if _, err := git.Run(w.Repo.Root, "update-ref", "-d", ref, head); err != nil {
 			r.BranchKept = err.Error()
 		} else {
 			r.BranchDeleted = true
@@ -87,30 +111,53 @@ func (w *Worktree) Reclaim(o ReclaimOptions) (Reclaimed, error) {
 	return r, nil
 }
 
-// createdBranch is the branch made with the worktree, by the name it has now.
-// A branch renamed with git branch -m keeps its reflog, which records the
-// rename: the branch checked out counts as the one made only when that shows
-// it was renamed from it. Returns "" when it can't be told.
+// createdBranch is the branch made with the worktree, by the name it has now:
+// its own name, or the branch checked out if it was renamed with git branch -m.
+// A name proves nothing, as another branch may have been made under it since.
+// The branch is the one made only if the first entry of its reflog, which a
+// rename keeps, is its making, at the commit and within the time the owner
+// file recorded; and, under another name, if the reflog has the rename from
+// its first name. Returns "" when that can't be told (no reflog, or one that
+// has expired), so that the branch is kept.
 func (w *Worktree) createdBranch() (string, error) {
 	owner, err := w.readOwner()
-	if err != nil || owner == nil || owner.Branch == "" {
+	if err != nil || owner == nil || owner.Branch == "" || owner.Base == "" || owner.Started.IsZero() {
 		return "", err
 	}
-	if _, err := git.Run(w.Repo.Root, "rev-parse", "--verify", "--quiet", "refs/heads/"+owner.Branch); err == nil {
-		return owner.Branch, nil
-	}
-	if w.Branch == "" {
-		return "", nil
-	}
-	log, err := git.Run(w.Repo.Root, "reflog", "show", "--format=%gs", "refs/heads/"+w.Branch, "--")
-	if err != nil {
-		return "", nil
-	}
-	renamed := "renamed refs/heads/" + owner.Branch + " to refs/heads/"
-	for line := range strings.Lines(log) {
-		if strings.Contains(line, renamed) {
-			return w.Branch, nil
+	for _, name := range []string{owner.Branch, w.Branch} {
+		if name != "" && w.Repo.madeBy(name, owner) {
+			return name, nil
 		}
 	}
 	return "", nil
+}
+
+func (r *Repo) madeBy(branch string, owner *Owner) bool {
+	log, err := git.Run(r.Root, "log", "--walk-reflogs", "--date=unix", "--format=%H %gd %gs", "refs/heads/"+branch, "--")
+	if err != nil || log == "" {
+		return false
+	}
+	lines := strings.Split(log, "\n")
+	if branch != owner.Branch {
+		renamed := " renamed refs/heads/" + owner.Branch + " to refs/heads/"
+		if !slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, renamed) }) {
+			return false
+		}
+	}
+	// The oldest entry: <hash> refs/heads/<branch>@{<unix time>} <message>
+	f := strings.Fields(lines[len(lines)-1])
+	if len(f) < 2 || f[0] != owner.Base {
+		return false
+	}
+	i := strings.LastIndex(f[1], "@{")
+	if i < 0 {
+		return false
+	}
+	sec, err := strconv.ParseInt(strings.TrimSuffix(f[1][i+2:], "}"), 10, 64)
+	if err != nil {
+		return false
+	}
+	// The reflog keeps whole seconds
+	made := time.Unix(sec, 0)
+	return !made.Before(owner.Started.Truncate(time.Second)) && !made.After(owner.Created)
 }

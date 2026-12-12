@@ -339,6 +339,46 @@ func TestReclaim(t *testing.T) {
 		}
 	})
 
+	t.Run("leaves a branch made later under its first name", func(t *testing.T) {
+		repo, root := newRepo(t)
+		w := opened(t, repo, root, "one")
+		run(t, w.Path, "branch", "-m", "feature")
+		time.Sleep(1100 * time.Millisecond) // the reflog keeps whole seconds
+		run(t, repo.Root, "branch", "one", "main")
+		r, err := reload(t, w).Reclaim(ReclaimOptions{Tab: "window:one"})
+		if err != nil || !r.Removed || r.Branch != "feature" || !r.BranchDeleted {
+			t.Fatalf("Reclaim = %+v, %v", r, err)
+		}
+		if b := branches(t, repo); b != "main\none" {
+			t.Errorf("branches left: %q", b)
+		}
+	})
+
+	t.Run("keeps a branch checked out elsewhere", func(t *testing.T) {
+		repo, root := newRepo(t)
+		w := opened(t, repo, root, "one")
+		run(t, w.Path, "checkout", "-q", "--detach")
+		run(t, repo.Root, "checkout", "-q", "one")
+		r, err := reload(t, w).Reclaim(ReclaimOptions{Tab: "window:one"})
+		if err != nil || !r.Removed || r.BranchDeleted || !strings.Contains(r.BranchKept, "checked out") {
+			t.Fatalf("Reclaim = %+v, %v", r, err)
+		}
+	})
+
+	t.Run("without a tab, only a worktree that has none", func(t *testing.T) {
+		repo, root := newRepo(t)
+		w := opened(t, repo, root, "one")
+		if r, err := w.Reclaim(ReclaimOptions{}); err != nil || r.Removed || r.Skipped == "" {
+			t.Fatalf("Reclaim = %+v, %v", r, err)
+		}
+		o, _ := repo.Create(root, "two", "HEAD", "")
+		two, _ := Load(o.Path)
+		_ = two.Cancel(o.Op)
+		if r, err := two.Reclaim(ReclaimOptions{}); err != nil || !r.Removed {
+			t.Fatalf("Reclaim = %+v, %v", r, err)
+		}
+	})
+
 	t.Run("keeps a branch with commits only on it", func(t *testing.T) {
 		repo, root := newRepo(t)
 		w := opened(t, repo, root, "one")

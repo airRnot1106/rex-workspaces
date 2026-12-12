@@ -110,7 +110,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return workspace.Load(*path)
 	}
-	judgeOpts := workspace.JudgeOptions{IgnoreTTYs: ttys, Wait: *wait}
 
 	var err error
 	switch cmd {
@@ -169,15 +168,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		var w *workspace.Worktree
 		if w, err = load(); err == nil {
 			var v workspace.Verdict
-			if v, err = w.Judge(judgeOpts); err == nil {
+			if v, err = w.Judge(workspace.JudgeOptions{IgnoreTTYs: ttys, Wait: *wait}); err == nil {
 				return out(v)
 			}
 		}
 	case "reclaim":
 		var w *workspace.Worktree
+		if len(ttys) > 0 {
+			err = usageError{"reclaim takes no --ignore-tty: once the tab is closed, every process in the worktree counts"}
+			break
+		}
 		if w, err = load(); err == nil {
 			var r workspace.Reclaimed
-			if r, err = w.Reclaim(workspace.ReclaimOptions{JudgeOptions: judgeOpts, Tab: *tab}); err == nil {
+			if r, err = w.Reclaim(workspace.ReclaimOptions{Wait: *wait, Tab: *tab}); err == nil {
 				return out(r)
 			}
 		}

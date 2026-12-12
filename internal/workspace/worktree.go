@@ -28,6 +28,18 @@ func Load(path string) (*Worktree, error) {
 	return repo.Worktree(real)
 }
 
+// refresh reads the worktree again, under the lock: Git's directory for it
+// and its branch may have changed since it was loaded, or another worktree
+// may be at its path now.
+func (w *Worktree) refresh() error {
+	fresh, err := w.Repo.Worktree(w.Path)
+	if err != nil {
+		return err
+	}
+	*w = *fresh
+	return nil
+}
+
 // Worktree returns the repository's worktree at path, which must be listed by
 // git worktree list: a directory that is not is somebody else's.
 func (r *Repo) Worktree(path string) (*Worktree, error) {

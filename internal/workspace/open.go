@@ -107,6 +107,7 @@ func (r *Repo) Create(root, id, base, label string) (*Opened, error) {
 	if err := os.MkdirAll(filepath.Dir(p.Path), 0o755); err != nil {
 		return nil, err
 	}
+	started := time.Now().UTC()
 	if _, err := git.Run(r.Root, "worktree", "add", "--quiet", "--no-track", "-b", id, p.Path, base); err != nil {
 		return nil, err
 	}
@@ -114,8 +115,13 @@ func (r *Repo) Create(root, id, base, label string) (*Opened, error) {
 	if err != nil {
 		return nil, err
 	}
+	at, err := git.Run(r.Root, "rev-parse", "--verify", "refs/heads/"+id)
+	if err != nil {
+		return nil, err
+	}
 	// Only now, so that a worktree that was not made here is never removed
-	if err := writeJSON(filepath.Join(w.Admin, ownerFile), Owner{Version: version, Branch: id, Created: time.Now().UTC()}); err != nil {
+	owner := Owner{Version: version, Branch: id, Base: at, Started: started, Created: time.Now().UTC()}
+	if err := writeJSON(filepath.Join(w.Admin, ownerFile), owner); err != nil {
 		return nil, err
 	}
 	p.Exists = true
@@ -129,6 +135,9 @@ func (w *Worktree) Reopen() (*Opened, error) {
 		return nil, err
 	}
 	defer unlock()
+	if err := w.refresh(); err != nil {
+		return nil, err
+	}
 	p := Place{Root: w.Repo.Root, Repo: w.Repo.Slug, ID: filepath.Base(w.Path), Path: w.Path, Branch: w.Branch, Exists: true}
 	return w.mark(p, "", false)
 }
@@ -204,6 +213,9 @@ func (w *Worktree) update(op string, change func(*State)) error {
 		return err
 	}
 	defer unlock()
+	if err := w.refresh(); err != nil {
+		return err
+	}
 	s, err := w.readState()
 	if err != nil {
 		return err

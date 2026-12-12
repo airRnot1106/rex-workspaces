@@ -51,6 +51,9 @@ func (w *Worktree) Judge(o JudgeOptions) (Verdict, error) {
 		return Verdict{}, err
 	}
 	defer unlock()
+	if err := w.refresh(); err != nil {
+		return Verdict{}, err
+	}
 	return w.judge(o), nil
 }
 
@@ -138,13 +141,14 @@ func (w *Worktree) waitForProcesses(o JudgeOptions) (int, error) {
 // processesIn lists the processes whose current directory is in dir, other
 // than this one and those on the terminals ignored.
 func processesIn(dir string, ignoreTTYs []string) ([]int, error) {
+	// A process lsof could not read may be one in the worktree, so any
+	// failure leaves it in doubt
 	out, err := exec.Command("lsof", "-w", "-d", "cwd", "-Fpn").Output()
-	// lsof fails when it can't read some processes, and still lists the rest
-	if len(out) == 0 {
-		if err == nil {
-			err = fmt.Errorf("lsof listed nothing")
-		}
+	if err != nil {
 		return nil, fmt.Errorf("lsof: %w", err)
+	}
+	if len(out) == 0 {
+		return nil, errors.New("lsof listed nothing")
 	}
 	var pids []int
 	pid := 0
