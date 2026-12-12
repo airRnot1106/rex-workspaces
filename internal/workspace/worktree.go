@@ -1,0 +1,46 @@
+package workspace
+
+import (
+	"fmt"
+
+	"github.com/babarot/rex-workspaces/internal/git"
+)
+
+// Worktree is a worktree of a repository, other than its main checkout.
+type Worktree struct {
+	Repo   *Repo
+	Path   string // with symbolic links resolved
+	Admin  string // Git's directory for it, .git/worktrees/<name>
+	Branch string // checked out now; empty when detached
+	Locked bool   // by git worktree lock
+}
+
+// Load finds the worktree at path and its repository.
+func Load(path string) (*Worktree, error) {
+	real, err := realPath(path)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := FindRepo(real)
+	if err != nil {
+		return nil, err
+	}
+	return repo.Worktree(real)
+}
+
+// Worktree returns the repository's worktree at path, which must be listed by
+// git worktree list: a directory that is not is somebody else's.
+func (r *Repo) Worktree(path string) (*Worktree, error) {
+	entry, err := r.Find(path)
+	if err != nil {
+		return nil, err
+	}
+	if entry == nil {
+		return nil, fmt.Errorf("%s is not a worktree of %s", path, r.Root)
+	}
+	admin, err := git.Run(path, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return nil, err
+	}
+	return &Worktree{Repo: r, Path: path, Admin: admin, Branch: entry.Branch, Locked: entry.Locked}, nil
+}
