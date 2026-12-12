@@ -35,3 +35,7 @@ go mod tidy -diff
 [tasks.vuln]
 description = "Check the dependencies and the standard library for known vulnerabilities"
 run = "go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./..."
+
+[tasks."test:lua"]
+description = "Run the tests of the Lua part, with the CLI built from here (needs LuaJIT or Lua 5.1, or $LUA)"
+run = "test/run.sh"

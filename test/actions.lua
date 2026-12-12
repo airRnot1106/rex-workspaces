@@ -1,0 +1,250 @@
+local S = require("support")
+
+local APP = { client_id = "app", session_id = "here", block_id = "pane" }
+local web, fix, shut
+
+-- The repository alice/web with the worktree fix open in w2 and shut with no
+-- tab, its session open if asked for, and the plugin set up.
+local function start(world, opts)
+  web = S.repo("alice/web")
+  if world.open then
+    world.sessions = { { label = "alice/web", session_id = "web", windows = {
+      { window_id = "w1", label = "shell", panes = { { block_id = "b1" } } },
+      { window_id = "w2", label = "fix", panes = { { block_id = "b2" }, { block_id = "b3" } } },
+    } } }
+  end
+  S.rex(world)
+  fix = S.worktree(web, "fix", "w2")
+  shut = S.worktree(web, "shut")
+  opts = opts or {}
+  opts.repos = { "printf", "%s\\n", web }
+  S.setup(opts)
+  return world
+end
+local function pick(world, ...)
+  world.answers = { web, ... }
+  return world.actions.workspaces_open_repo.run(APP, {})
+end
+local function labels(world)
+  local found = {}
+  for i, w in ipairs(world.sessions[1] and world.sessions[1].windows or {}) do found[i] = w.label or w.window_id end
+  return found
+end
+local function last_tab(world)
+  local windows = world.sessions[1].windows
+  return windows[#windows]
+end
+local ID = "^%a+%-%a+%-%x%x%x%x$"
+
+test("a repository that is not open gets a session, with a shell in the main checkout", function()
+  local world = start{}
+  local result = pick(world)
+  S.eq(#world.asked, 1)
+  S.eq(world.sessions[1].label, "alice/web")
+  S.eq(world.sessions[1].windows[1].panes[1].options, { cwd = web })
+  S.eq(world.queued, { { world.sessions[1].session_id } })
+  S.eq(result, { session_id = world.sessions[1].session_id, label = "alice/web" })
+end)
+
+test("an open one: Return goes to its session", function()
+  for _, answer in ipairs{ "/", { text = "" } } do
+    local world = start{ open = true }
+    pick(world, answer)
+    S.eq(world.queued, { { "web" } })
+    S.eq(labels(world), { "shell", "fix" })
+  end
+end)
+
+test("an open worktree: its tab is shown", function()
+  local world = start{ open = true }
+  pick(world, fix)
+  S.eq(world.queued, { { "web", "w2" } })
+  S.eq(labels(world), { "shell", "fix" })
+end)
+
+test("the session already on screen is not asked for again", function()
+  local world = start{ open = true }
+  world.answers = { web, "/" }
+  world.actions.workspaces_open_repo.run({ client_id = "app", session_id = "web" }, {})
+  S.eq(world.queued, {})
+end)
+
+test("a worktree without a tab: it gets one, and the tab is recorded", function()
+  local world = start{ open = true }
+  local result = pick(world, shut)
+  local tab = last_tab(world)
+  S.eq(labels(world), { "shell", "fix", "shut" })
+  S.eq(world.queued, { { "web" } })
+  S.eq(result, { path = shut, branch = "shut", session = "alice/web", window_id = tab.window_id })
+  local e = S.worktrees(web).shut
+  S.eq({ e.tab, e.session, e.instance, e.opening }, { tab.window_id, "web", "instance", false })
+end)
+
+test("a typed name: a worktree is made outside the repository, with an agent beside a shell", function()
+  local world = start{ open = true }
+  local result = pick(world, { text = "new one" })
+  local id = result.path:match("[^/]+$")
+  S.eq(id:match(ID), id)
+  S.eq(result.path, S.root .. "/alice/web/" .. id)
+  S.eq(result.branch, id)
+  S.eq(S.sh('git -C "$1" symbolic-ref --short HEAD', result.path), id)
+  S.eq(labels(world), { "shell", "fix", "new one" })
+  local agent, shell = unpack(last_tab(world).panes)
+  S.eq(agent.options, { cwd = result.path, command = { "sh", "-c", "claude" } })
+  S.eq(shell.options, { cwd = result.path })
+  local e = S.worktrees(web)[id]
+  S.eq({ e.owned, e.label, e.tab }, { true, "new one", last_tab(world).window_id })
+end)
+
+test("the same name twice makes two worktrees", function()
+  local world = start{ open = true }
+  local a = pick(world, { text = "dev" })
+  local b = pick(world, { text = "dev" })
+  S.eq({ a.path ~= b.path, labels(world) }, { true, { "shell", "fix", "dev", "dev" } })
+end)
+
+test("a typed name that can't be used is asked for again", function()
+  local world = start{ open = true }
+  local long = ("x"):rep(65)
+  local result = pick(world, { text = long }, "good")
+  S.eq({ world.asked[3].value, world.asked[3].confirm }, { long, "Try again: use at most 64 characters" })
+  S.eq(last_tab(world).label, "good")
+  S.eq(result.branch:match(ID), result.branch)
+end)
+
+test("Esc at any prompt changes nothing", function()
+  local world = start{ open = true }
+  world.answers = {}
+  S.eq(world.actions.workspaces_open_repo.run(APP, {}), nil)
+  S.eq(pick(world), nil)
+  S.eq(world.actions.workspaces_open.run(APP, { repo = web }), nil)
+  S.eq({ labels(world), world.queued }, { { "shell", "fix" }, {} })
+end)
+
+test("a typed path, also from the home directory", function()
+  local world = start{}
+  S.sh('ln -s "$1" "$HOME/web"', web)
+  world.answers = { { text = "~/web" } }
+  world.actions.workspaces_open_repo.run(APP, {})
+  S.eq(world.sessions[1].label, "alice/web")
+  world.answers = { { text = S.tmp } }
+  S.fails("not a git repository", world.actions.workspaces_open_repo.run, APP, {})
+end)
+
+test("a repository without origin goes by its directory", function()
+  local world = start{}
+  S.sh('git -C "$1" remote remove origin', web)
+  pick(world)
+  S.eq(world.sessions[1].label, "web")
+  local result = world.actions.workspaces_open.run(APP, { name = "x", repo = web })
+  S.eq(result.path:match("^(.*)/[^/]+$"), S.root .. "/local/web")
+end)
+
+test("the worktree action asks for a name, or makes one up", function()
+  local world = start{}
+  world.focused = fix
+  world.answers = { "" }
+  local result = world.actions.workspaces_open.run(APP, {})
+  S.eq({ world.asked[1].title, world.asked[1].confirm }, { "Worktree", "Open in fix" })
+  S.eq(result.branch:match(ID), result.branch)
+  S.eq(result.path, S.root .. "/alice/web/" .. result.branch)
+  S.eq(last_tab(world).label, result.branch)
+end)
+
+test("from a script: no prompt, and what is on screen stays", function()
+  local world = start{}
+  world.actions.workspaces_open.run({ session_id = "here" }, { name = "agent", repo = web })
+  world.actions.workspaces_open_repo.run({ session_id = "here" }, { repo = web })
+  S.eq({ world.asked, world.queued, labels(world)[2] }, { {}, {}, "agent" })
+  S.fails("use at most 64", world.actions.workspaces_open.run, APP, { name = ("x"):rep(65), repo = web })
+end)
+
+test("a worktree that is there, by its path", function()
+  local world = start{ open = true }
+  world.actions.workspaces_open.run(APP, { path = shut })
+  S.eq(labels(world), { "shell", "fix", "shut" })
+  world.actions.workspaces_open.run(APP, { path = fix })
+  S.eq(world.queued[#world.queued], { "web", "w2" })
+  S.fails("no worktree of", world.actions.workspaces_open.run, APP, { path = web })
+end)
+
+test("what a new branch starts from", function()
+  local world = start({}, { base = "origin/main" })
+  S.sh('git -C "$1" commit -q --allow-empty -m "not pushed"', web)
+  local result = world.actions.workspaces_open.run(APP, { name = "clean", repo = web })
+  S.eq(S.sh('git -C "$1" log -1 --format=%s', result.path), "first")
+  S.eq(S.exec{ "git", "-C", web, "rev-parse", result.branch .. "@{upstream}" }.ok, false)
+end)
+
+test("a layout of one's own, given what it needs to know", function()
+  local plugin, seen
+  local world = start({ open = true }, { layout = function(wt)
+    seen = wt
+    return rex.layout.vertical(0.5, plugin.pane(wt, "make watch"), plugin.pane(wt, { "claude", "--continue" }))
+  end })
+  plugin = require("rex-workspaces")
+  local result = world.actions.workspaces_open.run(APP, { name = "fix it", repo = web })
+  S.eq(seen, { id = result.branch, name = "fix it", root = web, repo = "alice/web", path = result.path,
+    branch = result.branch, reopened = false })
+  local watch, agent = unpack(last_tab(world).panes)
+  S.eq(watch.options, { cwd = seen.path, command = { "sh", "-c", "make watch" } })
+  S.eq(agent.options.command, { "claude", "--continue" })
+  world.actions.workspaces_open.run(APP, { path = shut })
+  S.eq({ seen.name, seen.reopened }, { "shut", true })
+end)
+
+test("a layout that fails leaves nothing behind", function()
+  local world = start({}, { layout = function() error("no such layout", 0) end })
+  S.fails("no such layout", world.actions.workspaces_open.run, APP, { name = "x", repo = web })
+  local ids = {}
+  for id in pairs(S.worktrees(web)) do ids[#ids + 1] = id end
+  table.sort(ids)
+  S.eq({ world.sessions, ids }, { {}, { "fix", "shut" } })
+end)
+
+test("a tab that can't be made takes the mark away", function()
+  local world = start{ open = true }
+  world.no_tabs = true
+  S.fails("no tabs today", world.actions.workspaces_open.run, APP, { path = shut })
+  S.eq(S.worktrees(web).shut.opening, false)
+  S.fails("no tabs today", world.actions.workspaces_open.run, APP, { name = "new", repo = web })
+  for _, e in pairs(S.worktrees(web)) do S.eq(e.opening, false) end
+end)
+
+test("a bare repository is refused", function()
+  local world = start{}
+  S.fails("bare repositories are not supported", world.actions.workspaces_open.run, APP,
+    { name = "fix", repo = S.tmp .. "/origin/alice/web" })
+end)
+
+test("a session elsewhere, on an old server: the action is run there, out of sight", function()
+  local away = { client_id = "app", session_id = "here", block_id = "pane", server = "studio" }
+  local world = start{}
+  world.focused = "/there/web"
+  world.answers = { "new" }
+  world.actions.workspaces_open_repo.run(away, {})
+  world.actions.workspaces_open.run(away, {})
+  local got = {}
+  for i, b in ipairs(world.hidden) do
+    local c = b.options.command
+    got[i] = { b.options.cwd, c[1], unpack(c, 5) }
+  end
+  S.eq(got, {
+    { "/there/web", "sh", "pane", "open repo", "workspaces_open_repo" },
+    { "/there/web", "sh", "pane", "new", "workspaces_open", "name=new", "repo=/there/web" },
+  })
+  S.eq(#world.asked, 1)
+end)
+
+test("a session elsewhere, on a newer server: commands are run on its host", function()
+  local world = start{ open = true }
+  local count = 0
+  rex.exec = setmetatable({ session = function(argv)
+    count = count + 1
+    local r = S.exec(argv)
+    return { ok = r.ok, output = ((r.stdout .. r.stderr):gsub("\n", "\r\n")) }
+  end }, { __call = function() error("run on this machine") end })
+  world.answers = { web, shut }
+  world.actions.workspaces_open_repo.run({ client_id = "app", session_id = "here", server = "studio" }, {})
+  S.eq({ labels(world), world.hidden, count > 0 }, { { "shell", "fix", "shut" }, {}, true })
+end)

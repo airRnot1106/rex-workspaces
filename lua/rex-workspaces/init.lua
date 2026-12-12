@@ -1,0 +1,161 @@
+-- rex-workspaces: a Rex session per repository, and in it a tab per Git
+-- worktree, laid out as you like: an agent, a shell, an editor.
+--
+-- A session is named after its repository (owner/repo) and starts with a
+-- shell in the main checkout. Both actions find it by that name or make it,
+-- so a worktree lands in its repository's session wherever it is asked for.
+--
+-- The worktrees are made by the rex-workspaces CLI, outside the repository
+-- (<root>/<owner>/<repo>/<id>), each on a branch of its own named after an ID
+-- made up for it; the name you type only names its tab. The CLI keeps which
+-- tab each is open in, and removes a worktree it made once its work is all in
+-- Git elsewhere. Nothing that runs in the tab, an agent included, decides
+-- when a worktree goes.
+--
+-- host.lua runs commands where the session is, worktree.lua and sessions.lua
+-- look after those two, picker.lua asks, with what facts.lua finds out, and
+-- scripts/ holds what runs outside Rex.
+local host = require("rex-workspaces.host")
+local picker = require("rex-workspaces.picker")
+local sessions = require("rex-workspaces.sessions")
+local worktree = require("rex-workspaces.worktree")
+
+local M = {}
+
+-- A pane in the worktree, for layouts.
+M.pane = worktree.pane
+
+local function default_layout(wt)
+  return rex.layout.horizontal(0.6, M.pane(wt, "claude"), M.pane(wt))
+end
+
+-- opts.bin     the rex-workspaces CLI on the session's host ("rex-workspaces",
+--              from PATH)
+-- opts.root    where worktrees go, as <root>/<owner>/<repo>/<id>
+--              ("~/.rex/worktrees")
+-- opts.repos   command that prints the repositories to choose from, a path
+--              per line: a string for your login shell, or a list. Without
+--              it, only the focused pane's repository is offered; a path can
+--              be typed either way
+-- opts.history function(repo) returning more directories that conversations
+--              about a repository were held in or under; repo has path and
+--              name
+-- opts.base    what a new branch starts from, in the main checkout ("HEAD")
+-- opts.layout  function(wt) returning a rex.layout; wt has id, name (its
+--              tab's), path, branch, root (the main checkout), repo
+--              (owner/repo) and reopened (whether it was there before)
+function M.setup(opts)
+  opts = opts or {}
+  local base = opts.base or "HEAD"
+  local layout = opts.layout or default_layout
+  worktree.bin = opts.bin or worktree.bin
+  worktree.root = opts.root or worktree.root
+
+  -- Makes the worktree's tab in the repository's session, and shows it.
+  local function opener(ctx, root)
+    return function(wt, built)
+      local session_id = sessions.open(root)
+      local window_id = sessions.new_tab(session_id, wt.name, built)
+      sessions.show(ctx, session_id)
+      return window_id, session_id
+    end
+  end
+
+  local function result(wt, window_id, root)
+    return { path = wt.path, branch = wt.branch, session = sessions.label(root), window_id = window_id }
+  end
+
+  -- Makes a worktree and opens a tab for it. name names the tab; "" makes
+  -- one up.
+  local function new_worktree(ctx, root, name)
+    local wt, window_id = worktree.create(root, name ~= "" and name or nil, base, layout, opener(ctx, root))
+    return result(wt, window_id, root)
+  end
+
+  -- Goes to a worktree's tab, or opens one for it.
+  local function open_worktree(ctx, repo, entry)
+    local session_id = sessions.open(repo.root)
+    local tabs = sessions.tabs(session_id)
+    if entry.tab and tabs[entry.tab] then
+      sessions.show(ctx, session_id, entry.tab)
+      return { path = entry.path, branch = entry.branch, session = sessions.label(repo.root), window_id = entry.tab }
+    end
+    local wt, window_id = worktree.reopen(repo, entry, layout, opener(ctx, repo.root))
+    return result(wt, window_id, repo.root)
+  end
+
+  rex.action{
+    name = "workspaces_open_repo",
+    title = "Workspaces: Open Repository…",
+    description = "Go to a repository's session or a worktree in it, start a new one, or make the session",
+    keywords = "git project worktree",
+    args = { repo = "string?" },
+    run = function(ctx, args)
+      if host.needs_hand_over(ctx) then
+        -- The focused pane's directory, for when its repository is the choice
+        local ok, dir = pcall(host.pane_dir)
+        return host.hand_over(ctx, "open repo", ok and dir or nil,
+          "workspaces_open_repo", args.repo and "repo=" .. args.repo)
+      end
+
+      local dir = args.repo or picker.ask_repo(ctx, opts)
+      if dir == nil then return end
+
+      local repo, err = worktree.repo(dir)
+      if repo == nil then host.fail(err) end
+      local open = not args.repo and sessions.find(sessions.label(repo.root))
+      if open then
+        local choice = picker.ask_worktree(repo, open)
+        if choice == nil then return end
+        if type(choice) == "table" and choice.path then return open_worktree(ctx, repo, choice) end
+        if type(choice) == "table" then return new_worktree(ctx, repo.root, choice.name) end
+      end
+
+      local session_id, label = sessions.open(repo.root)
+      sessions.show(ctx, session_id)
+      return { session_id = session_id, label = label }
+    end,
+  }
+
+  rex.action{
+    name = "workspaces_open",
+    title = "Workspaces: New Worktree…",
+    description = "Make a Git worktree and open a tab for it; with path, open one that is there",
+    keywords = "git worktree",
+    args = { name = "string?", repo = "string?", path = "string?" },
+    run = function(ctx, args)
+      local dir = args.path or args.repo or host.pane_dir()
+      local away = host.needs_hand_over(ctx)
+
+      if args.path then
+        if away then
+          return host.hand_over(ctx, args.path:match("([^/]+)$"), dir, "workspaces_open", "path=" .. args.path)
+        end
+        local repo, err = worktree.repo(args.path)
+        if repo == nil then host.fail(err) end
+        for _, e in ipairs(repo.worktrees) do
+          if e.path == args.path then return open_worktree(ctx, repo, e) end
+        end
+        host.fail("no worktree of " .. repo.root .. " at " .. args.path)
+      end
+
+      local name = args.name
+      if name then
+        local problem = worktree.name_problem(name)
+        if problem then host.fail(problem) end
+      else
+        name = picker.ask_name(dir:match("([^/]+)/*$") or dir)
+        if name == nil then return end
+      end
+
+      if away then
+        return host.hand_over(ctx, name ~= "" and name or "worktree", dir, "workspaces_open",
+          "name=" .. name, "repo=" .. dir)
+      end
+
+      return new_worktree(ctx, worktree.main_checkout(dir), name)
+    end,
+  }
+end
+
+return M
