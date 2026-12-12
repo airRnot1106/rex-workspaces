@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,20 +96,42 @@ func (w *Worktree) Reclaim(o ReclaimOptions) (Reclaimed, error) {
 		r.BranchKept = err.Error()
 		return r, nil
 	}
-	only, err := w.Repo.onlyOn(head, w.Repo.Root, branch)
+	keeper, at, err := w.Repo.keeper(head, ref)
 	switch {
 	case err != nil:
 		r.BranchKept = err.Error()
-	case only:
+	case keeper == "":
 		r.BranchKept = "it has commits that are on no other branch or remote"
 	default:
-		if _, err := git.Run(w.Repo.Root, "update-ref", "-d", ref, head); err != nil {
+		// One transaction: the branch goes only if the one that keeps its
+		// commits is still where it was judged to be
+		tx := fmt.Sprintf("verify %s %s\ndelete %s %s\n", keeper, at, ref, head)
+		if _, err := git.RunInput(w.Repo.Root, tx, "update-ref", "--stdin"); err != nil {
 			r.BranchKept = err.Error()
 		} else {
 			r.BranchDeleted = true
 		}
 	}
 	return r, nil
+}
+
+// keeper finds a branch or remote-tracking branch other than ref that has
+// commit, and where it is. Returns "" when there is none.
+func (r *Repo) keeper(commit, ref string) (string, string, error) {
+	out, err := git.Run(r.Root, "for-each-ref", "--contains", commit, "--format=%(refname) %(objectname)",
+		"refs/heads", "refs/remotes")
+	if err != nil {
+		return "", "", err
+	}
+	for line := range strings.Lines(out) {
+		name, oid, _ := strings.Cut(strings.TrimSpace(line), " ")
+		// A symbolic ref such as origin/HEAD may move with what it points at
+		if name == ref || strings.HasSuffix(name, "/HEAD") {
+			continue
+		}
+		return name, oid, nil
+	}
+	return "", "", nil
 }
 
 // createdBranch is the branch made with the worktree, by the name it has now:
@@ -138,6 +161,11 @@ func (r *Repo) madeBy(branch string, owner *Owner) bool {
 		return false
 	}
 	lines := strings.Split(log, "\n")
+	// git branch -c copies the reflog with the branch, its making included
+	copied := " copied refs/heads/"
+	if slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, copied) }) {
+		return false
+	}
 	if branch != owner.Branch {
 		renamed := " renamed refs/heads/" + owner.Branch + " to refs/heads/"
 		if !slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, renamed) }) {

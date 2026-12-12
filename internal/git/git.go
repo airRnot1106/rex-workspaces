@@ -13,8 +13,14 @@ import (
 // Run runs git in dir and returns its output without the trailing newline.
 // An error carries what git printed to standard error.
 func Run(dir string, args ...string) (string, error) {
+	return RunInput(dir, "", args...)
+}
+
+// RunInput is Run with input on standard input.
+func RunInput(dir, input string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = env()
+	cmd.Stdin = strings.NewReader(input)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

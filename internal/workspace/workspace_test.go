@@ -354,6 +354,20 @@ func TestReclaim(t *testing.T) {
 		}
 	})
 
+	t.Run("leaves a copy of it", func(t *testing.T) {
+		repo, root := newRepo(t)
+		w := opened(t, repo, root, "one")
+		run(t, w.Path, "branch", "-m", "feature")
+		run(t, repo.Root, "branch", "-c", "feature", "one")
+		r, err := reload(t, w).Reclaim(ReclaimOptions{Tab: "window:one"})
+		if err != nil || r.Branch != "feature" || !r.BranchDeleted {
+			t.Fatalf("Reclaim = %+v, %v", r, err)
+		}
+		if b := branches(t, repo); b != "main\none" {
+			t.Errorf("branches left: %q", b)
+		}
+	})
+
 	t.Run("keeps a branch checked out elsewhere", func(t *testing.T) {
 		repo, root := newRepo(t)
 		w := opened(t, repo, root, "one")
