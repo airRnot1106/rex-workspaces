@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,9 @@ type Reclaimed struct {
 	// Skipped says why nothing was judged: the worktree is open in another tab.
 	Skipped string `json:"skipped,omitempty"`
 	Removed bool   `json:"removed"`
+	// A ref that holds the commit the worktree was at, left when the ref
+	// that also had it moved while the worktree was being removed
+	Held string `json:"held,omitempty"`
 	// The branch made with it, followed through renames
 	Branch        string `json:"branch,omitempty"`
 	BranchDeleted bool   `json:"branch_deleted"`
@@ -70,13 +74,43 @@ func (w *Worktree) Reclaim(o ReclaimOptions) (Reclaimed, error) {
 	if err != nil {
 		return Reclaimed{}, err
 	}
-	if _, err := git.Run(w.Repo.Root, "worktree", "remove", w.Path); err != nil {
-		v = Verdict{Result: DontTouch, Owned: true, Reason: "Git can't remove it: " + err.Error()}
+	keep := func(reason string) (Reclaimed, error) {
+		v = Verdict{Result: DontTouch, Owned: true, Reason: reason}
 		s.Kept, s.KeptAt = v.Reason, time.Now().UTC()
 		_ = w.writeState(s)
 		return Reclaimed{Verdict: v}, nil
 	}
+
+	// HEAD's commits were judged to be on another ref, which Git's own
+	// commands may delete meanwhile, and removing the worktree takes HEAD and
+	// its reflog away. A ref of our own holds the commit until that other
+	// ref is seen in place, in the same transaction that lets it go.
+	head, err := git.Run(w.Path, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return keep("can't read its HEAD: " + err.Error())
+	}
+	except := ""
+	if w.Branch != "" {
+		except = "refs/heads/" + w.Branch
+	}
+	keeper, at, err := w.Repo.keeper(head, except)
+	if err != nil || keeper == "" {
+		return keep("its commits are no longer on another branch or remote")
+	}
+	hold := "refs/rex-workspaces/kept/" + filepath.Base(w.Path)
+	if _, err := git.RunInput(w.Repo.Root, fmt.Sprintf("create %s %s\n", hold, head), "update-ref", "--stdin"); err != nil {
+		return keep("can't hold its commit: " + err.Error())
+	}
+	if _, err := git.Run(w.Repo.Root, "worktree", "remove", w.Path); err != nil {
+		_, _ = git.RunInput(w.Repo.Root, fmt.Sprintf("delete %s %s\n", hold, head), "update-ref", "--stdin")
+		return keep("Git can't remove it: " + err.Error())
+	}
 	r := Reclaimed{Verdict: v, Removed: true, Branch: branch}
+	tx := fmt.Sprintf("verify %s %s\ndelete %s %s\n", keeper, at, hold, head)
+	if _, err := git.RunInput(w.Repo.Root, tx, "update-ref", "--stdin"); err != nil {
+		// The other ref moved: the commit stays on ours, said in the result
+		r.Held = hold
+	}
 	if branch == "" {
 		return r, nil
 	}
@@ -91,12 +125,12 @@ func (w *Worktree) Reclaim(o ReclaimOptions) (Reclaimed, error) {
 	// Judged by the commit it is at, and deleted only if it is still there:
 	// Git's own commands don't take this lock, and could move it meanwhile
 	ref := "refs/heads/" + branch
-	head, err := git.Run(w.Repo.Root, "rev-parse", "--verify", ref)
+	tip, err := git.Run(w.Repo.Root, "rev-parse", "--verify", ref)
 	if err != nil {
 		r.BranchKept = err.Error()
 		return r, nil
 	}
-	keeper, at, err := w.Repo.keeper(head, ref)
+	keeper, at, err = w.Repo.keeper(tip, ref)
 	switch {
 	case err != nil:
 		r.BranchKept = err.Error()
@@ -105,7 +139,7 @@ func (w *Worktree) Reclaim(o ReclaimOptions) (Reclaimed, error) {
 	default:
 		// One transaction: the branch goes only if the one that keeps its
 		// commits is still where it was judged to be
-		tx := fmt.Sprintf("verify %s %s\ndelete %s %s\n", keeper, at, ref, head)
+		tx := fmt.Sprintf("verify %s %s\ndelete %s %s\n", keeper, at, ref, tip)
 		if _, err := git.RunInput(w.Repo.Root, tx, "update-ref", "--stdin"); err != nil {
 			r.BranchKept = err.Error()
 		} else {

@@ -354,6 +354,21 @@ func TestReclaim(t *testing.T) {
 		}
 	})
 
+	t.Run("lets its own ref go once the work is seen elsewhere", func(t *testing.T) {
+		repo, root := newRepo(t)
+		w := opened(t, repo, root, "one")
+		commit(t, w.Path, "a")
+		run(t, w.Path, "checkout", "-q", "--detach")
+		run(t, w.Path, "push", "-q", ".", "HEAD:refs/heads/backup")
+		r, err := reload(t, w).Reclaim(ReclaimOptions{Tab: "window:one"})
+		if err != nil || !r.Removed || r.Held != "" {
+			t.Fatalf("Reclaim = %+v, %v", r, err)
+		}
+		if refs := run(t, repo.Root, "for-each-ref", "refs/rex-workspaces"); refs != "" {
+			t.Errorf("refs left: %q", refs)
+		}
+	})
+
 	t.Run("leaves a copy of it", func(t *testing.T) {
 		repo, root := newRepo(t)
 		w := opened(t, repo, root, "one")
