@@ -57,7 +57,7 @@ function M.setup(opts)
       local session_id = sessions.open(root)
       worktree.watch(root, session_id)
       local window_id = sessions.new_tab(session_id, wt.name, built)
-      sessions.show(ctx, session_id)
+      sessions.show(ctx, session_id, window_id)
       return window_id, session_id
     end
   end
