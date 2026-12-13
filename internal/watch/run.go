@@ -2,6 +2,8 @@ package watch
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -10,8 +12,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -43,25 +45,45 @@ func (o Options) name() string {
 		"rex-workspaces-watch-"+strings.NewReplacer(":", "-", "/", "-").Replace(o.Session))
 }
 
-// seenPath is where the watcher writes, after each reading, its version and
-// the tabs it has seen in Rex, a line each.
-func (o Options) seenPath() string { return o.name() + ".seen" }
-
-// WaitSeen waits until the watcher running now, of this version, has seen
-// the tab, so that it will judge it when it closes. What a watcher that has
-// ended wrote doesn't count: the tab would be closed with nobody to see it.
+// WaitSeen asks the watcher running now whether it has seen the tab, so that
+// it will judge it when it closes, and waits for its answer. The question
+// carries a token made for it, and only a watcher that reads it answers, so
+// nothing a watcher that has ended left behind can pass for an answer.
 func WaitSeen(o Options, tab string, timeout time.Duration) error {
-	lockPath, _, _ := o.files()
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return err
+	}
+	token := hex.EncodeToString(b[:])
+	ask, answer := o.name()+".ask."+token, o.name()+".seen."+token
+	defer os.Remove(ask)
+	defer os.Remove(answer)
+	if err := writeFile(ask, tab); err != nil {
+		return err
+	}
 	for deadline := time.Now().Add(timeout); ; {
-		data, _ := os.ReadFile(o.seenPath())
-		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-		version, run := held(lockPath)
-		if version == o.Version && run != "" && len(lines) > 1 && lines[0] == run &&
-			slices.Contains(lines[1:], tab) && locked(lockPath) {
+		if _, err := os.Stat(answer); err == nil {
 			return nil
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("the watcher hasn't seen tab %s", tab)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// answer answers the questions asked of the watcher (WaitSeen) about tabs it
+// has seen, until ctx is done.
+func answer(ctx context.Context, o Options, seen func() []string) {
+	for ctx.Err() == nil {
+		asks, _ := filepath.Glob(o.name() + ".ask.*")
+		tabs := seen()
+		for _, ask := range asks {
+			tab, err := os.ReadFile(ask)
+			if err == nil && slices.Contains(tabs, strings.TrimSpace(string(tab))) {
+				token := strings.TrimPrefix(ask, o.name()+".ask.")
+				_ = writeFile(o.name()+".seen."+token, "")
+			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -93,37 +115,16 @@ func Ensure(o Options) (bool, error) {
 	return true, spawn(o, logPath)
 }
 
-// held reads what the watcher holding the lock wrote in it: its version,
-// and a token of its own run, which it also writes in the tabs it has seen.
-func held(lockPath string) (version, run string) {
-	data, _ := os.ReadFile(lockPath)
-	version, run, _ = strings.Cut(strings.TrimSpace(string(data)), "\n")
-	return version, run
-}
-
+// running is the version of the watcher holding the lock, as it wrote it.
 func running(lockPath string) string {
-	version, _ := held(lockPath)
-	return version
+	data, _ := os.ReadFile(lockPath)
+	return strings.TrimSpace(string(data))
 }
 
 // wanted is the version an action last started a watcher of.
 func wanted(wantPath string) string {
 	data, _ := os.ReadFile(wantPath)
 	return strings.TrimSpace(string(data))
-}
-
-// locked says whether a watcher holds the lock.
-func locked(lockPath string) bool {
-	f, err := os.Open(lockPath)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.Is(err, syscall.EWOULDBLOCK)
-	}
-	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	return false
 }
 
 func writeFile(path, content string) error {
@@ -169,6 +170,7 @@ func Serve(o Options) error {
 		return err
 	}
 	defer f.Close()
+	same := false
 	for deadline := time.Now().Add(time.Minute); ; {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
@@ -177,7 +179,17 @@ func Serve(o Options) error {
 		if !errors.Is(err, syscall.EWOULDBLOCK) {
 			return err
 		}
-		if running(lockPath) == o.Version || wanted(wantPath) != o.Version {
+		// The lock may be held for a moment by an action checking it, with
+		// the version a watcher that ended wrote: only one seen twice runs
+		if running(lockPath) == o.Version {
+			if same {
+				return nil
+			}
+			same = true
+		} else {
+			same = false
+		}
+		if wanted(wantPath) != o.Version {
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -185,12 +197,10 @@ func Serve(o Options) error {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	_ = os.Remove(o.seenPath())
-	run := strconv.FormatInt(time.Now().UnixNano(), 36) + "-" + strconv.Itoa(os.Getpid())
 	if err := f.Truncate(0); err != nil {
 		return err
 	}
-	if _, err := f.WriteAt([]byte(o.Version+"\n"+run+"\n"), 0); err != nil {
+	if _, err := f.WriteAt([]byte(o.Version+"\n"), 0); err != nil {
 		return err
 	}
 
@@ -212,11 +222,18 @@ func Serve(o Options) error {
 	}()
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	logger.Printf("watching %s for %s (version %s)", o.Session, o.Repo.Root, o.Version)
+	var mu sync.Mutex
+	var seen []string
+	go answer(ctx, o, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return seen
+	})
 	w := &Watcher{Rex: o.Rex, Repo: repo{o.Repo, o.Wait}, Session: o.Session, Log: logger,
 		Seen: func(tabs []string) {
-			if err := writeFile(o.seenPath(), strings.Join(append([]string{run}, tabs...), "\n")); err != nil {
-				logger.Printf("can't write the tabs seen: %v", err)
-			}
+			mu.Lock()
+			defer mu.Unlock()
+			seen = tabs
 		}}
 	err = w.Run(ctx)
 	logger.Printf("done: %v", err)
