@@ -59,7 +59,7 @@ Each session has a watcher, a `rex-workspaces watch` process the actions start. 
 - Its commits are all on another branch or a remote branch.
 - No process is running in it, and nobody has locked it (`git worktree lock`).
 
-Otherwise it is kept, and you get a notification saying why, which the picker shows too. Closing a tab and bringing it back with Undo Close keeps it: nothing is removed until Rex lets the tab go. Restarting Rex or closing a session removes nothing; the worktrees are left without a tab.
+Otherwise it is kept, and you get a notification saying why, which the picker shows too. A worktree rex-workspaces didn't make is kept without either. Closing a tab and bringing it back with Undo Close keeps it: nothing is removed until Rex lets the tab go. Restarting Rex or closing a session removes nothing; the worktrees are left without a tab.
 
 `workspaces_finish` checks the same things first, leaving out the processes in the tab's own panes, and closes the tab only if nothing keeps the worktree. Those processes end with the tab, without asking: an agent in the middle of an answer, or an editor with unsaved changes, included.
 
@@ -76,7 +76,8 @@ The branch is kept when a commit is only on it, or when it is checked out elsewh
 
 ## Requirements
 
-- Rex, with the CLI on the session's machine
+- Rex, with the CLI and `rex` on PATH on the session's machine
 - Git
 - `lsof` and `ps`
-- macOS or Linux
+- Perl, for when you last talked with an agent in a worktree (optional)
+- macOS; Linux is untested
