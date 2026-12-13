@@ -92,6 +92,7 @@ func answer(ctx context.Context, o Options, seen func() []string) {
 			// One whose asker was killed
 			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > time.Minute {
 				_ = os.Remove(ask)
+				_ = os.Remove(o.name() + ".seen." + token)
 				continue
 			}
 			data, err := os.ReadFile(ask)
