@@ -46,6 +46,17 @@ func (f *fakeRex) Resolve(_, id string) (string, error) {
 
 func (f *fakeRex) Events(context.Context, string) (<-chan Event, error) { return f.events, nil }
 
+func (f *fakeRex) WindowOf(block string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, b := range f.blocks {
+		if b.BlockID == block {
+			return b.WindowID, nil
+		}
+	}
+	return "", nil
+}
+
 func (f *fakeRex) Notify(_, title, _ string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -96,6 +107,8 @@ func (f *fakeRex) undo(window string, panes []Block) {
 }
 
 type fakeRepo struct {
+	before    func() // what happens while the lock is waited for
+	calls     int
 	mu        sync.Mutex
 	tabs      map[string]string
 	reclaimed []string
@@ -107,9 +120,16 @@ func (r *fakeRepo) Tabs(string) (map[string]string, error) {
 	return maps.Clone(r.tabs), nil
 }
 
-func (r *fakeRepo) Reclaim(path, tab string) (workspace.Reclaimed, error) {
+func (r *fakeRepo) Reclaim(path, tab string, confirm func() error) (workspace.Reclaimed, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.calls++
+	if r.before != nil {
+		r.before()
+	}
+	if err := confirm(); err != nil {
+		return workspace.Reclaimed{Skipped: err.Error()}, nil
+	}
 	r.reclaimed = append(r.reclaimed, tab)
 	return workspace.Reclaimed{Verdict: workspace.Verdict{Result: workspace.Removable, Owned: true}, Removed: true}, nil
 }
@@ -246,6 +266,53 @@ func TestNotJudged(t *testing.T) {
 		eq(t, repo.got(), nil)
 		_ = stop()
 	})
+}
+
+func TestNewPane(t *testing.T) {
+	t.Run("placed at once", func(t *testing.T) {
+		rex, repo, stop := start(t)
+		rex.open("w1", "c")
+		rex.events <- Event{Type: "block_created", BlockID: "c"}
+		held := rex.close("w1")
+		rex.free(held[:2]) // a and b; c is still held
+		settle()
+		eq(t, repo.got(), nil)
+		rex.free(held[2:])
+		settle()
+		eq(t, repo.got(), []string{"w1"})
+		_ = stop()
+	})
+	t.Run("gone before it was placed", func(t *testing.T) {
+		rex, repo, stop := start(t)
+		// Rex no longer resolves it when the event is taken in
+		rex.events <- Event{Type: "block_created", BlockID: "c"}
+		rex.free(rex.close("w1"))
+		settle()
+		eq(t, repo.got(), nil)
+		rex.free([]Block{{BlockID: "c"}})
+		settle()
+		eq(t, repo.got(), []string{"w1"})
+		_ = stop()
+	})
+}
+
+func TestRestartWhileWaiting(t *testing.T) {
+	rex, repo, stop := start(t)
+	repo.before = func() {
+		rex.mu.Lock()
+		rex.instance = "i2"
+		rex.mu.Unlock()
+	}
+	rex.free(rex.close("w1"))
+	settle()
+	repo.mu.Lock()
+	n := repo.calls
+	repo.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("Reclaim called %d times", n)
+	}
+	eq(t, repo.got(), nil) // the check under the lock stopped it
+	_ = stop()
 }
 
 func TestSessionGone(t *testing.T) {

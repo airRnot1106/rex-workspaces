@@ -60,7 +60,9 @@ func Ensure(o Options) (bool, error) {
 	if version == o.Version {
 		return false, nil
 	}
-	if p, err := strconv.Atoi(pid); err == nil && p > 0 {
+	// The process the lock names may have ended and its ID gone to another
+	// process: only one that is this session's watcher is stopped
+	if p, err := strconv.Atoi(pid); err == nil && p > 0 && isWatcher(p, o.Session) {
 		_ = syscall.Kill(p, syscall.SIGTERM)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; {
@@ -74,6 +76,17 @@ func Ensure(o Options) (bool, error) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	return true, spawn(o, logPath)
+}
+
+// isWatcher says whether the process is a watcher of the session.
+func isWatcher(pid int, session string) bool {
+	out, err := exec.Command("ps", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return false
+	}
+	f := strings.Fields(string(out))
+	return len(f) > 1 && filepath.Base(f[0]) == "rex-workspaces" && f[1] == "watch" &&
+		strings.Contains(string(out), " --session "+session+" ")
 }
 
 func spawn(o Options, logPath string) error {
@@ -139,10 +152,10 @@ type repo struct {
 	wait time.Duration
 }
 
-func (r repo) Reclaim(path, tab string) (workspace.Reclaimed, error) {
+func (r repo) Reclaim(path, tab string, confirm func() error) (workspace.Reclaimed, error) {
 	w, err := r.Worktree(path)
 	if err != nil {
 		return workspace.Reclaimed{}, err
 	}
-	return w.Reclaim(workspace.ReclaimOptions{Tab: tab, Wait: r.wait})
+	return w.Reclaim(workspace.ReclaimOptions{Tab: tab, Wait: r.wait, Confirm: confirm})
 }

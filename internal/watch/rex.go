@@ -36,6 +36,8 @@ type Rex interface {
 	// Whether Rex knows the target anywhere on the server: "resolved" or
 	// "not_found". Anything else, an error included, is not knowing.
 	Resolve(kind, id string) (string, error)
+	// The tab a pane is in, or "" when Rex doesn't know it.
+	WindowOf(block string) (string, error)
 	// The session's events, until the connection ends.
 	Events(ctx context.Context, session string) (<-chan Event, error)
 	// Shows a notification in the session's apps.
@@ -118,6 +120,24 @@ func (c CLI) Resolve(kind, id string) (string, error) {
 		return "", fmt.Errorf("target.resolve answered %d results", len(r.Results))
 	}
 	return r.Results[0].Status, nil
+}
+
+func (c CLI) WindowOf(block string) (string, error) {
+	var r struct {
+		Results []struct {
+			Status string `json:"status"`
+			Target struct {
+				WindowID string `json:"window_id"`
+			} `json:"target"`
+		} `json:"results"`
+	}
+	if err := c.call("target.resolve", map[string]any{"kinds": []string{"block"}, "queries": []string{block}}, "", &r); err != nil {
+		return "", err
+	}
+	if len(r.Results) != 1 || r.Results[0].Status != "resolved" {
+		return "", nil
+	}
+	return r.Results[0].Target.WindowID, nil
 }
 
 func (c CLI) Events(ctx context.Context, session string) (<-chan Event, error) {

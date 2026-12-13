@@ -35,6 +35,9 @@ type ReclaimOptions struct {
 	// another tab since, it is left alone. Empty only for a worktree that
 	// has no tab recorded.
 	Tab string
+	// Called under the lock right before anything is removed; an error
+	// leaves the worktree alone, as Skipped, recording nothing
+	Confirm func() error
 }
 
 // Reclaim judges the worktree and removes it, with the branch made with it,
@@ -67,6 +70,12 @@ func (w *Worktree) Reclaim(o ReclaimOptions) (Reclaimed, error) {
 			}
 		}
 		return Reclaimed{Verdict: v}, nil
+	}
+
+	if o.Confirm != nil {
+		if err := o.Confirm(); err != nil {
+			return Reclaimed{Verdict: Verdict{Result: DontTouch, Owned: true}, Skipped: err.Error()}, nil
+		}
 	}
 
 	// Read before the worktree is gone

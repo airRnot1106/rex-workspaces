@@ -14,8 +14,9 @@ import (
 type Repo interface {
 	// The worktrees with a tab recorded in the session, by tab.
 	Tabs(session string) (map[string]string, error)
-	// Reclaims the worktree at path, whose tab was closed.
-	Reclaim(path, tab string) (workspace.Reclaimed, error)
+	// Reclaims the worktree at path, whose tab was closed, if confirm
+	// passes right before anything is removed.
+	Reclaim(path, tab string, confirm func() error) (workspace.Reclaimed, error)
 }
 
 // tab is a worktree's tab as the watcher knows it.
@@ -40,6 +41,9 @@ type Watcher struct {
 
 	instance string
 	tabs     map[string]*tab
+	// Panes made whose tab is not known yet: until each is placed or freed,
+	// any tab may have more panes than it seems, and none is judged
+	unplaced map[string]bool
 }
 
 // Run follows the session until it is gone, the server stops or another
@@ -50,6 +54,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 		w.Every = 10 * time.Second
 	}
 	w.tabs = map[string]*tab{}
+	w.unplaced = map[string]bool{}
 	instance, err := w.Rex.Instance()
 	if err != nil {
 		return err
@@ -110,6 +115,7 @@ func (w *Watcher) handle(e Event) bool {
 		}
 		return true
 	case "block_created":
+		w.place(e.BlockID)
 		return true
 	case "window_closed":
 		if t := w.tabs[e.WindowID]; t != nil {
@@ -117,6 +123,12 @@ func (w *Watcher) handle(e Event) bool {
 			w.maybeReclaim(e.WindowID)
 		}
 	case "block_closed":
+		if w.unplaced[e.BlockID] {
+			delete(w.unplaced, e.BlockID)
+			for id := range w.tabs {
+				w.maybeReclaim(id)
+			}
+		}
 		for id, t := range w.tabs {
 			if t.panes[e.BlockID] {
 				delete(t.panes, e.BlockID)
@@ -125,6 +137,18 @@ func (w *Watcher) handle(e Event) bool {
 		}
 	}
 	return false
+}
+
+// place finds the tab of a pane just made.
+func (w *Watcher) place(block string) {
+	window, err := w.Rex.WindowOf(block)
+	if err != nil || window == "" {
+		w.unplaced[block] = true
+		return
+	}
+	if t := w.tabs[window]; t != nil {
+		t.panes[block] = true
+	}
 }
 
 // refresh reads the tabs recorded for the session and their panes again.
@@ -141,6 +165,7 @@ func (w *Watcher) refresh() {
 	}
 	panes := map[string]map[string]bool{}
 	for _, b := range blocks {
+		delete(w.unplaced, b.BlockID)
 		if panes[b.WindowID] == nil {
 			panes[b.WindowID] = map[string]bool{}
 		}
@@ -171,20 +196,27 @@ func (w *Watcher) refresh() {
 // and whose panes have all been freed, if Rex says the tab is gone.
 func (w *Watcher) maybeReclaim(id string) {
 	t := w.tabs[id]
-	if t == nil || !t.seen || !t.closed || len(t.panes) > 0 {
+	if t == nil || !t.seen || !t.closed || len(t.panes) > 0 || len(w.unplaced) > 0 {
 		return
 	}
 	delete(w.tabs, id)
-	if now, err := w.Rex.Instance(); err != nil || now != w.instance {
-		w.Log.Printf("%s: the server is not the one it was in (%v); left alone", id, err)
+	// Asked first, and again under the repository's lock right before
+	// anything is removed, as waiting for the lock takes time
+	gone := func() error {
+		if now, err := w.Rex.Instance(); err != nil || now != w.instance {
+			return fmt.Errorf("the server is not the one the tab was in (%s, %w)", now, err)
+		}
+		// It may have moved to another session
+		if status, err := w.Rex.Resolve("window", id); err != nil || status != "not_found" {
+			return fmt.Errorf("Rex doesn't say the tab is gone (%q, %w)", status, err)
+		}
+		return nil
+	}
+	if err := gone(); err != nil {
+		w.Log.Printf("%s: %v; left alone", id, err)
 		return
 	}
-	// It may have moved to another session
-	if status, err := w.Rex.Resolve("window", id); err != nil || status != "not_found" {
-		w.Log.Printf("%s: Rex doesn't say it is gone (%q, %v); left alone", id, status, err)
-		return
-	}
-	r, err := w.Repo.Reclaim(t.path, id)
+	r, err := w.Repo.Reclaim(t.path, id, gone)
 	if err != nil {
 		w.Log.Printf("%s: %s: %v", id, t.path, err)
 		return
