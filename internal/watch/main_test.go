@@ -3,11 +3,18 @@ package watch
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/babarot/rex-workspaces/internal/workspace"
 )
 
 // The test binary has a role by how it is run, told by its arguments alone:
@@ -17,7 +24,127 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "rex" {
 		os.Exit(fakeRexMain(os.Args[1:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "watch" {
+		os.Exit(watcherMain(os.Args[2:]))
+	}
 	os.Exit(m.Run())
+}
+
+// The version a watcher started by a test is of
+const testVersionEnv = "REXWS_TEST_VERSION"
+
+// watcherMain is the watcher Ensure starts, run as the CLI runs it.
+func watcherMain(args []string) int {
+	version := os.Getenv(testVersionEnv)
+	if version == "" {
+		fmt.Fprintln(os.Stderr, "watcher: no "+testVersionEnv)
+		return 1
+	}
+	// Gone with the test that started it
+	if err := holdPIDFile(os.Getenv(fakeRexDirEnv), "watcher"); err != nil {
+		fmt.Fprintln(os.Stderr, "watcher:", err)
+		return 1
+	}
+	fs := flag.NewFlagSet("watch", flag.ContinueOnError)
+	var (
+		dir     = fs.String("C", "", "")
+		session = fs.String("session", "", "")
+		rex     = fs.String("rex", "", "")
+		server  = fs.String("rex-server", "", "")
+		wait    = fs.Duration("wait", 0, "")
+	)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	repo, err := workspace.FindRepo(*dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "watcher:", err)
+		return 1
+	}
+	err = Serve(Options{Repo: repo, Session: *session, Rex: CLI{Bin: *rex, Server: *server},
+		Version: version, Wait: *wait})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "watcher:", err)
+		return 1
+	}
+	return 0
+}
+
+// held keeps the PID file open, and so locked, for as long as the process
+// runs: a file that is no longer referenced is closed
+var held *os.File
+
+// holdPIDFile writes the file <role>.<pid> in the pids directory of dir,
+// locked until the process ends, zombie or not. It is locked before it gets
+// its name, so that one found unlocked is of a process that ended.
+func holdPIDFile(dir, role string) error {
+	if dir == "" {
+		return errors.New("no " + fakeRexDirEnv)
+	}
+	f, err := os.CreateTemp(filepath.Join(dir, "pids"), ".new.*")
+	if err != nil {
+		return err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := os.Rename(f.Name(), filepath.Join(dir, "pids", fmt.Sprintf("%s.%d", role, os.Getpid()))); err != nil {
+		_ = f.Close()
+		return err
+	}
+	held = f
+	return nil
+}
+
+// locked says whether a process holds a lock on the file at path.
+func locked(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return errors.Is(err, syscall.EWOULDBLOCK)
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return false
+}
+
+// pids are the processes of a role that wrote their PID file in dir, and
+// which of them still run.
+func pids(t *testing.T, dir, role string) (all, alive []int) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(dir, "pids"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		s, ok := strings.CutPrefix(e.Name(), role+".")
+		if !ok {
+			continue
+		}
+		pid, err := strconv.Atoi(s)
+		if err != nil {
+			continue
+		}
+		all = append(all, pid)
+		if locked(filepath.Join(dir, "pids", e.Name())) {
+			alive = append(alive, pid)
+		}
+	}
+	return all, alive
+}
+
+// eventually waits until ok, failing the test after timeout.
+func eventually(t *testing.T, timeout time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(timeout); !ok(); {
+		if time.Now().After(deadline) {
+			t.Fatalf("not after %v: %s", timeout, what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // The directory the fake rex answers from and writes to
@@ -69,6 +196,10 @@ func fakeRexMain(args []string) int {
 		_, _ = os.Stdout.Write(data)
 		return 0
 	case len(args) >= 1 && args[0] == "events":
+		if err := holdPIDFile(dir, "events"); err != nil {
+			fmt.Fprintln(os.Stderr, "fake rex:", err)
+			return 1
+		}
 		return fakeEvents(dir)
 	case len(args) >= 2 && args[0] == "window" && args[1] == "new":
 		return 0
@@ -99,6 +230,8 @@ func fakeEvents(dir string) int {
 }
 
 // newFakeRex makes a directory for the fake rex, and a CLI that runs it.
+// What a test started there ends with it: the fake rex events, and the
+// watchers, which are the test's children.
 func newFakeRex(t *testing.T) (CLI, string) {
 	t.Helper()
 	exe, err := os.Executable()
@@ -107,8 +240,10 @@ func newFakeRex(t *testing.T) (CLI, string) {
 	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin", "rex")
-	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
-		t.Fatal(err)
+	for _, d := range []string{filepath.Dir(bin), filepath.Join(dir, "pids")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.Symlink(exe, bin); err != nil {
 		t.Fatal(err)
@@ -116,6 +251,30 @@ func newFakeRex(t *testing.T) (CLI, string) {
 	t.Setenv(fakeRexDirEnv, dir)
 	// Built with -race, the fake rex would wait a second as it exits
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
-	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(dir, "stop"), nil, 0o644) })
+	t.Cleanup(func() { stopAll(t, dir) })
 	return CLI{Bin: bin}, dir
+}
+
+// stopAll ends what a test started in dir. A watcher stays a zombie until it
+// is reaped here, so its PID can't have gone to another process when it is
+// killed; no test reaps one before. The fake rex events is reaped by whoever
+// started it, maybe right after it is seen alive, so it is sent nothing: it
+// ends on stop, or after 30 seconds.
+func stopAll(t *testing.T, dir string) {
+	_ = os.WriteFile(filepath.Join(dir, "stop"), nil, 0o644)
+	// Read again as it waits: one started late writes its PID meanwhile
+	var watchers []int
+	eventually(t, 40*time.Second, "what the test started ends", func() bool {
+		all, alive := pids(t, dir, "watcher")
+		watchers = all
+		for _, pid := range alive {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+		_, events := pids(t, dir, "events")
+		return len(alive)+len(events) == 0
+	})
+	for _, pid := range watchers {
+		var ws syscall.WaitStatus
+		_, _ = syscall.Wait4(pid, &ws, 0, nil)
+	}
 }

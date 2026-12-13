@@ -30,6 +30,18 @@ type Options struct {
 	Version string
 	// How long to wait for the processes of a closed tab to end
 	Wait time.Duration
+
+	// How often a watcher reads which version is wanted; 2 seconds when zero
+	wantEvery time.Duration
+	// How often questions are read and answers looked for; 200ms when zero
+	askEvery time.Duration
+}
+
+func or(d, otherwise time.Duration) time.Duration {
+	if d == 0 {
+		return otherwise
+	}
+	return d
 }
 
 // files are the watcher's lock, which it holds for as long as it runs and
@@ -70,7 +82,7 @@ func WaitSeen(o Options, tab string, timeout time.Duration) error {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("the watcher hasn't seen tab %s", tab)
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(or(o.askEvery, 200*time.Millisecond))
 	}
 }
 
@@ -101,7 +113,17 @@ func answer(ctx context.Context, o Options, seen func() []string) {
 				_ = writeFile(o.name()+".seen."+token, "")
 			}
 		}
-		time.Sleep(200 * time.Millisecond)
+		sleep(ctx, or(o.askEvery, 200*time.Millisecond))
+	}
+}
+
+// sleep waits for d, or until ctx is done.
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
 	}
 }
 
@@ -143,12 +165,26 @@ func wanted(wantPath string) string {
 	return strings.TrimSpace(string(data))
 }
 
+// writeFile replaces the file at path whole. The file written first has a
+// name of its own, as actions starting a watcher at once write .want together.
 func writeFile(path, content string) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(content+"\n"), 0o644); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(content + "\n"); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Chmod(0o644); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func spawn(o Options, logPath string) error {
@@ -233,7 +269,7 @@ func Serve(o Options) error {
 				replaced()
 				return
 			}
-			time.Sleep(2 * time.Second)
+			sleep(ctx, or(o.wantEvery, 2*time.Second))
 		}
 	}()
 	logger := log.New(os.Stderr, "", log.LstdFlags)
