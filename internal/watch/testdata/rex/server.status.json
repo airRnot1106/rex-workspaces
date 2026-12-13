@@ -1,0 +1,40 @@
+{
+  "pid": 6076,
+  "instance_id": "00000000-0000-7000-8000-000000000014",
+  "host_id": "00000000-0000-7000-8000-000000000015",
+  "started_at": "redacted",
+  "exit_empty": false,
+  "session_count": 7,
+  "tailscale": {
+    "state": "redacted",
+    "dns_name": "redacted",
+    "account": {
+      "login_name": "redacted"
+    },
+    "tailnet_name": "redacted",
+    "allow_tailnet_members": false,
+    "https": {
+      "state": "redacted",
+      "url": "redacted"
+    }
+  },
+  "pairing": {
+    "state": "redacted"
+  },
+  "api_revision": 31,
+  "config": {
+    "generation": 33,
+    "hash": "redacted"
+  },
+  "listeners": [
+    {
+      "endpoint": "redacted",
+      "addresses": [
+        "redacted"
+      ],
+      "transport": "redacted",
+      "admission": "redacted",
+      "primary": true
+    }
+  ]
+}

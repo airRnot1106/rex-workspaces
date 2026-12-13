@@ -54,6 +54,8 @@ type Rex interface {
 type CLI struct {
 	Bin    string // rex
 	Server string // -S, when not the default one
+
+	timeout time.Duration // of a call; callTimeout when zero
 }
 
 // FindRex finds the rex command: from PATH, or else the Rex server that runs
@@ -85,7 +87,11 @@ func (c CLI) args(args ...string) []string {
 const callTimeout = 10 * time.Second
 
 func (c CLI) run(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	timeout := c.timeout
+	if timeout == 0 {
+		timeout = callTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, c.Bin, c.args(args...)...)
 	var stderr bytes.Buffer

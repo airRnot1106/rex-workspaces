@@ -1,0 +1,16 @@
+{
+  "results": [
+    {
+      "query": "block:00000000-0000-7000-8000-000000000006",
+      "status": "resolved",
+      "target": {
+        "kind": "block",
+        "session_id": "session:00000000-0000-7000-8000-000000000001",
+        "window_id": "window:00000000-0000-7000-8000-000000000007",
+        "block_id": "block:00000000-0000-7000-8000-000000000006",
+        "label": "redacted",
+        "where": "redacted"
+      }
+    }
+  ]
+}

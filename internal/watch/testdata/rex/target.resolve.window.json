@@ -1,0 +1,16 @@
+{
+  "results": [
+    {
+      "query": "window:00000000-0000-7000-8000-000000000007",
+      "status": "resolved",
+      "target": {
+        "kind": "window",
+        "session_id": "session:00000000-0000-7000-8000-000000000001",
+        "window_id": "window:00000000-0000-7000-8000-000000000007",
+        "label": "redacted",
+        "ordinal": 2,
+        "where": "redacted"
+      }
+    }
+  ]
+}
