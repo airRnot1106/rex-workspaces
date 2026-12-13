@@ -1,13 +1,3 @@
-Get the server's identity, session count, configuration, and Tailscale and pairing status.
-
-Method: server.status
-
-Input schema:
-{
-  "type": "object",
-  "additionalProperties": false
-}
-
 Output schema:
 {
   "type": "object",

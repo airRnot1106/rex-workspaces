@@ -1,7 +1,7 @@
 package watch
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -80,19 +80,15 @@ func fakeRexMain(args []string) int {
 func fakeEvents(dir string) int {
 	deadline := time.Now().Add(30 * time.Second)
 	path := filepath.Join(dir, "events")
-	var sent int
+	// Up to where it has been sent; a line is sent once it ends, so that one
+	// being written isn't sent in part
+	var sent int64
 	for time.Now().Before(deadline) {
-		if f, err := os.Open(path); err == nil {
-			sc := bufio.NewScanner(f)
-			sc.Buffer(make([]byte, 1<<20), 1<<20)
-			for i := 0; sc.Scan(); i++ {
-				if i >= sent {
-					fmt.Println(sc.Text())
-					sent++
-				}
+		if data, err := os.ReadFile(path); err == nil && int64(len(data)) > sent {
+			if end := bytes.LastIndexByte(data[sent:], '\n'); end >= 0 {
+				_, _ = os.Stdout.Write(data[sent : sent+int64(end)+1])
+				sent += int64(end) + 1
 			}
-			_ = sc.Err() // the tests add whole lines
-			_ = f.Close()
 		}
 		if _, err := os.Stat(filepath.Join(dir, "stop")); err == nil {
 			return 0

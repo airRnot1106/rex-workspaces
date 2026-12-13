@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check that the Rex server this runs against answers as it did when
-# internal/watch/testdata/rex was captured: the schemas of the methods
+# internal/watch/testdata/rex was captured: the output schemas of the methods
 # internal/watch/rex.go calls, as rex api describe gives them, and the API
 # revision. It only reads, so it is quick; when it finds a difference, capture
 # again with scripts/rex-fixtures.sh and run the tests. Events have no schema to
@@ -8,6 +8,9 @@
 #
 # With --write, it writes what it compares with instead.
 set -euo pipefail
+
+# Never start a Rex server that is not running
+rex() { command rex --autostart=false "$@"; }
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 write=
@@ -21,7 +24,8 @@ methods=(server.status session.list_blocks target.resolve)
 now="$(mktemp -d)"
 trap 'rm -rf "$now"' EXIT
 for m in "${methods[@]}"; do
-	rex api describe "$m" >"$now/$m.describe"
+	# Only the output schema: the rest is Rex's own description of the method
+	rex api describe "$m" | sed -n '/^Output schema:/,$p' >"$now/$m.describe"
 done
 rex api call server.status | jq -r .api_revision >"$now/api_revision"
 

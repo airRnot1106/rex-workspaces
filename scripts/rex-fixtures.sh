@@ -13,6 +13,9 @@
 # It also writes what scripts/rex-check.sh compares with.
 set -euo pipefail
 
+# Never start a Rex server that is not running
+rex() { command rex --autostart=false "$@"; }
+
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:-$root/internal/watch/testdata/rex}"
 raw="$(mktemp -d)"

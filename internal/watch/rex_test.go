@@ -141,9 +141,12 @@ func TestCLIWindowOf(t *testing.T) {
 	if w, known, err := rex.WindowOf("b"); err != nil || !known || w != r.Results[0].Target.WindowID {
 		t.Errorf("WindowOf() = %q, %v, %v", w, known, err)
 	}
-	reply(t, dir, "target.resolve", fixture(t, "target.resolve.not_found.json"))
-	if w, known, err := rex.WindowOf("b"); err != nil || known || w != "" {
-		t.Errorf("WindowOf() of a pane Rex doesn't know = %q, %v, %v", w, known, err)
+	for _, data := range [][]byte{fixture(t, "target.resolve.not_found.json"),
+		[]byte(`{"results":[]}`), []byte(`{"results":[{"status":"resolved"},{"status":"resolved"}]}`)} {
+		reply(t, dir, "target.resolve", data)
+		if w, known, err := rex.WindowOf("b"); err != nil || known || w != "" {
+			t.Errorf("WindowOf() with %s = %q, %v, %v", data, w, known, err)
+		}
 	}
 }
 
@@ -224,6 +227,15 @@ func TestCLIEvents(t *testing.T) {
 	for _, ty := range []string{"window_created", "window_closed", "block_created", "block_closed", "session_destroyed"} {
 		if !types[ty] {
 			t.Fatalf("events.jsonl has no %s", ty)
+		}
+	}
+	// What the watcher reads of each: a renamed field would leave it empty
+	// here and in what it gets alike
+	for _, e := range want {
+		switch {
+		case (e.Type == "window_created" || e.Type == "window_closed") && e.WindowID == "",
+			(e.Type == "block_created" || e.Type == "block_closed") && e.BlockID == "":
+			t.Fatalf("events.jsonl: a %s without its ID", e.Type)
 		}
 	}
 	// And lines that are not events, which are skipped
