@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -46,13 +47,17 @@ func (o Options) name() string {
 // the tabs it has seen in Rex, a line each.
 func (o Options) seenPath() string { return o.name() + ".seen" }
 
-// WaitSeen waits until a watcher of this version has seen the tab, so that it
-// will judge it when it closes.
+// WaitSeen waits until the watcher running now, of this version, has seen
+// the tab, so that it will judge it when it closes. What a watcher that has
+// ended wrote doesn't count: the tab would be closed with nobody to see it.
 func WaitSeen(o Options, tab string, timeout time.Duration) error {
+	lockPath, _, _ := o.files()
 	for deadline := time.Now().Add(timeout); ; {
 		data, _ := os.ReadFile(o.seenPath())
 		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-		if lines[0] == o.Version && slices.Contains(lines[1:], tab) {
+		version, run := held(lockPath)
+		if version == o.Version && run != "" && len(lines) > 1 && lines[0] == run &&
+			slices.Contains(lines[1:], tab) && locked(lockPath) {
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -88,16 +93,37 @@ func Ensure(o Options) (bool, error) {
 	return true, spawn(o, logPath)
 }
 
-// running is the version of the watcher holding the lock, as it wrote it.
-func running(lockPath string) string {
+// held reads what the watcher holding the lock wrote in it: its version,
+// and a token of its own run, which it also writes in the tabs it has seen.
+func held(lockPath string) (version, run string) {
 	data, _ := os.ReadFile(lockPath)
-	return strings.TrimSpace(string(data))
+	version, run, _ = strings.Cut(strings.TrimSpace(string(data)), "\n")
+	return version, run
+}
+
+func running(lockPath string) string {
+	version, _ := held(lockPath)
+	return version
 }
 
 // wanted is the version an action last started a watcher of.
 func wanted(wantPath string) string {
 	data, _ := os.ReadFile(wantPath)
 	return strings.TrimSpace(string(data))
+}
+
+// locked says whether a watcher holds the lock.
+func locked(lockPath string) bool {
+	f, err := os.Open(lockPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return errors.Is(err, syscall.EWOULDBLOCK)
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return false
 }
 
 func writeFile(path, content string) error {
@@ -159,10 +185,12 @@ func Serve(o Options) error {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+	_ = os.Remove(o.seenPath())
+	run := strconv.FormatInt(time.Now().UnixNano(), 36) + "-" + strconv.Itoa(os.Getpid())
 	if err := f.Truncate(0); err != nil {
 		return err
 	}
-	if _, err := f.WriteAt([]byte(o.Version+"\n"), 0); err != nil {
+	if _, err := f.WriteAt([]byte(o.Version+"\n"+run+"\n"), 0); err != nil {
 		return err
 	}
 
@@ -186,7 +214,7 @@ func Serve(o Options) error {
 	logger.Printf("watching %s for %s (version %s)", o.Session, o.Repo.Root, o.Version)
 	w := &Watcher{Rex: o.Rex, Repo: repo{o.Repo, o.Wait}, Session: o.Session, Log: logger,
 		Seen: func(tabs []string) {
-			if err := writeFile(o.seenPath(), strings.Join(append([]string{o.Version}, tabs...), "\n")); err != nil {
+			if err := writeFile(o.seenPath(), strings.Join(append([]string{run}, tabs...), "\n")); err != nil {
 				logger.Printf("can't write the tabs seen: %v", err)
 			}
 		}}
