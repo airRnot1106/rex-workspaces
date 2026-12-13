@@ -118,8 +118,8 @@ end
 
 -- The picker's items for the repositories. At the end of a row is how many tabs
 -- it has open, and when you last talked with an agent there; below the name,
--- the work going on, or else the branch when it is not the default one or has
--- unpushed commits.
+-- the work going on, or else, for one that is open, the branch when it is
+-- not the default one or has unpushed commits.
 local function repo_items(paths, history)
   local places = {}
   for _, path in ipairs(paths) do
@@ -139,8 +139,9 @@ local function repo_items(paths, history)
   local rows, looked_at = {}, {}
   for _, path in ipairs(paths) do
     rows[#rows + 1] = { path = path, open = open[path] ~= nil, time = times[path] }
-    -- Git takes too long for every repository, so only for those in use
-    if open[path] or times[path] then looked_at[#looked_at + 1] = path end
+    -- Git takes too long for every repository, or for all you have talked
+    -- about, so only for those open
+    if open[path] then looked_at[#looked_at + 1] = path end
   end
   sort_rows(rows)
 

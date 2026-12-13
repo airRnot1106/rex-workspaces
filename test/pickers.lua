@@ -8,7 +8,7 @@ local function pane(label, ...) return { block_id = "pane-" .. label, label = la
 local function tab(window_id, label, ...) return { window_id = window_id, label = label, panes = { ... } } end
 local function open_repo(world) return world.actions.workspaces_open_repo.run({ client_id = "app", session_id = "here" }, {}) end
 
-test("repositories: the open ones, then by the last conversation, then as listed", function()
+test("repositories: the open ones, then by the last conversation, then as listed, Git only for the open", function()
   local web, notes, api, old = S.repo("alice/web"), S.repo("alice/notes"), S.repo("alice/api"), S.repo("alice/old")
   local world = S.rex{ sessions = { { label = "alice/web", session_id = "web", windows = {
     tab("w1", "shell", pane("shell")),
@@ -26,7 +26,7 @@ test("repositories: the open ones, then by the last conversation, then as listed
   open_repo(world)
   S.eq(S.rows(world.asked[1]), {
     "terminal | alice/web | fix (waiting), new (working) | 3 tabs · 5m ago",
-    "folder | alice/notes | draft · ↑1 | 3d ago",
+    "folder | alice/notes |  | 3d ago", -- not open: Git is not asked
     "folder | alice/old |  | 5d ago",
     "folder | alice/api |  | ",
   })
