@@ -106,6 +106,16 @@ test("worktrees: the way to the session, the open ones, then by the last convers
   S.forget()
 end)
 
+test("a worktree being opened says so", function()
+  local web = S.repo("alice/web")
+  local world = S.rex{ answers = { web }, sessions = { { label = "alice/web", session_id = "web",
+    windows = { tab("w1", "shell", pane("shell")) } } } }
+  S.sh('rex-workspaces create -C "$1" --root "$2" --id half --label half >/dev/null', web, S.root)
+  S.setup{ repos = list(web) }
+  open_repo(world)
+  S.eq(S.rows(world.asked[2])[2], "branch | half |  | opening")
+end)
+
 test("a worktree kept when its tab was closed says why", function()
   local web = S.repo("alice/web")
   local world = S.rex{ answers = { web }, sessions = { { label = "alice/web", session_id = "web",

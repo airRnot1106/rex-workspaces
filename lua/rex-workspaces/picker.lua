@@ -187,6 +187,10 @@ local function worktree_items(repo, session_id)
     local last
     if r.open then
       last = state and join(" ", state.app, state.word) or "open"
+    elseif r.entry.opening then
+      -- Being opened, or left so by an action that ended halfway: which, the
+      -- mark's age tells when it is picked
+      last = "opening"
     else
       -- Picking it opens a tab for it
       last = join(" · ", "no tab", r.time and join(" ", agents[r.path], facts.ago(r.time, now)))
