@@ -5,17 +5,45 @@ local host = require("rex-workspaces.host")
 local M = {}
 
 -- What the CLI exits with when it can't do what it was asked, as it says
-local TAKEN, BUSY, NOT_OURS = 3, 4, 5
+local USAGE, TAKEN, BUSY, NOT_OURS, PROTOCOL_DIFFERS = 2, 3, 4, 5, 6
+
+-- The version of what this plugin and the CLI agree on, as protocol in the
+-- CLI's main.go: the two must be equal. Every call starts with it, so a CLI
+-- of another number refuses the call before it reads anything else.
+M.PROTOCOL = 1
 
 -- Where the CLI is, and where the worktrees go: set by setup.
 M.bin = "rex-workspaces"
 M.root = "~/.rex/worktrees"
 
+-- Ends the action when the CLI speaks another protocol, saying which of the
+-- two to bring in line. A CLI from before the protocol (v0.1.0) takes
+-- --protocol for a command it doesn't know.
+local function check_protocol(out, code)
+  local theirs
+  if code == PROTOCOL_DIFFERS then
+    theirs = tonumber(out:match("speaks protocol (%d+)%s*$"))
+  elseif code == USAGE and out:find('unknown command "--protocol"', 1, true) then
+    theirs = 0
+  end
+  if theirs == nil then return end
+  local version = out:match("this CLI %((%S+)") or "v0.1.0"
+  if theirs < M.PROTOCOL then
+    host.fail(("the CLI on the session's host (%s) is older than this plugin; install the plugin's version of rex-workspaces there")
+      :format(version))
+  end
+  host.fail(("the CLI on the session's host (%s) is newer than this plugin; update the plugin to %s")
+    :format(version, version))
+end
+
 -- Runs the CLI on the session's host. Returns what it printed, decoded, or
 -- nil, the error and the exit code.
 function M.cli(...)
-  local out, err, code = host.run{ M.bin, ... }
-  if out == nil then return nil, err, code end
+  local out, err, code = host.run{ M.bin, "--protocol", tostring(M.PROTOCOL), ... }
+  if out == nil then
+    check_protocol(err or "", code)
+    return nil, err, code
+  end
   local ok, decoded = pcall(rex.json.decode, out)
   if not ok then return nil, "unexpected output from " .. M.bin .. ": " .. out end
   return decoded
