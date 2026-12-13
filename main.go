@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -18,10 +19,30 @@ import (
 	"github.com/babarot/rex-workspaces/internal/workspace"
 )
 
+// Stamped by -ldflags (scripts/ldflags.sh, .goreleaser.yaml, flake.nix). A
+// build without them, such as go install, takes them from the build info, so
+// that a watcher of another build is still told apart.
 var (
 	Version  = "unset"
 	Revision = "unset"
 )
+
+func init() {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return
+	}
+	if Version == "unset" && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		Version = info.Main.Version
+	}
+	if Revision == "unset" {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" && len(s.Value) >= 7 {
+				Revision = s.Value[:7]
+			}
+		}
+	}
+}
 
 // Exit codes the plugin acts on
 const (

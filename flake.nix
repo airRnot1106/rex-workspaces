@@ -8,19 +8,21 @@
     let
       systems = [ "aarch64-darwin" "x86_64-darwin" "aarch64-linux" "x86_64-linux" ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
-      # Releases are not cut yet: the revision tells builds apart, and a
-      # running watcher of another revision is replaced by the next action
+      # The last release, which tagpr keeps in VERSION. Between releases the
+      # revision tells builds apart, and a running watcher of another
+      # revision is replaced by the next action
+      version = nixpkgs.lib.trim (builtins.readFile ./VERSION);
       revision = self.shortRev or self.dirtyShortRev or "unknown";
     in
     {
       packages = forAll (pkgs: rec {
         rex-workspaces = pkgs.buildGoModule {
           pname = "rex-workspaces";
-          version = "0.0.0-${revision}";
+          version = "${version}-${revision}";
           src = self;
           vendorHash = null;
           env.CGO_ENABLED = 0;
-          ldflags = [ "-s" "-w" "-X main.Version=0.0.0" "-X main.Revision=${revision}" ];
+          ldflags = [ "-s" "-w" "-X main.Version=v${version}" "-X main.Revision=${revision}" ];
           # CI runs the tests, which need git and a Rex-less environment
           doCheck = false;
           # The plugin, for Rex to load: lua/ goes on package.path

@@ -1,0 +1,10 @@
+changelog/skip:
+  - all:
+    - changed-files:
+      - all-globs-to-all-files:
+        - '!main.go'
+        - '!internal/**'
+        - '!lua/**'
+        - '!CHANGELOG.md'
+        - '!go.mod'
+        - '!go.sum'
