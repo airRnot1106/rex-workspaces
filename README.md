@@ -14,7 +14,7 @@ Each way below installs both parts, of the same version. Homebrew and Nix put th
 - [Nix](https://nixos.org/): `nix profile install github:babarot/rex-workspaces`, or the flake as an input: `inputs.rex-workspaces.url = "github:babarot/rex-workspaces";`.
 - A [release](https://github.com/babarot/rex-workspaces/releases): the archive for your OS and CPU has the CLI and `lua/`. Put the CLI on your PATH and `lua/` where you like.
 
-The plugin is needed on the machine whose Rex reads your `init.lua`, and the CLI on every machine a session runs on, found on its PATH. They are the same machine unless you open sessions on another host; then install the CLI there too, of the same version.
+The plugin is needed on the machine whose Rex reads your `init.lua`, and the CLI on every machine a session runs on, found on its PATH. They are the same machine unless you open sessions on another host; then install the CLI there too, of the same version. If the two can't work together, the plugin stops and says which one to update.
 
 Then, in `~/.config/rex/init.lua`:
 

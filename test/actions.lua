@@ -273,3 +273,29 @@ test("a session elsewhere, on a newer server: commands are run on its host", fun
   world.actions.workspaces_open_repo.run({ client_id = "app", session_id = "here", server = "studio" }, {})
   S.eq({ labels(world), world.hidden, count > 0 }, { { "shell", "fix", "shut" }, {}, true })
 end)
+
+-- A CLI that answers every call as given, standing in for one of another
+-- version on the session's host.
+local function cli(name, stderr, code)
+  local path = S.tmp .. "/" .. name
+  S.write(path, ("#!/bin/sh\nprintf '%%s\\n' %s >&2\nexit %d\n"):format(S.quote(stderr), code))
+  S.sh('chmod +x "$1"', path)
+  return path
+end
+
+test("a CLI from before the protocol: the action stops, asking to install the plugin's version", function()
+  local world = start({}, { bin = cli("cli-0.1.0", 'rex-workspaces: unknown command "--protocol"', 2) })
+  S.fails("the CLI on the session's host (v0.1.0) is older than this plugin", pick, world)
+end)
+
+test("a CLI of an older protocol: the same", function()
+  local world = start({}, { bin = cli("cli-old",
+    "rex-workspaces: the plugin speaks protocol 1; this CLI (v0.2.0 abc1234) speaks protocol 0", 6) })
+  S.fails("the CLI on the session's host (v0.2.0) is older than this plugin", pick, world)
+end)
+
+test("a CLI of a newer protocol: the action stops, asking to update the plugin", function()
+  local world = start({}, { bin = cli("cli-new",
+    "rex-workspaces: the plugin speaks protocol 1; this CLI (v9.0.0 abc1234) speaks protocol 2", 6) })
+  S.fails("is newer than this plugin; update the plugin to v9.0.0", pick, world)
+end)
