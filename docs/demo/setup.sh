@@ -1,17 +1,33 @@
 #!/bin/sh
-# Makes the made-up repository the demo is recorded in: acme/storefront, a
-# small shop's cart with a bug in its total, and an origin to push to.
-# Usage: setup.sh DIR. Everything is made under DIR, which must not exist.
+# Makes the made-up repositories the demo is shot in, as ROOT/acme/api and
+# ROOT/acme/storefront (a small shop's cart), each with an origin in
+# ORIGINS to be up to date with.
+# Usage: setup.sh ROOT ORIGINS. ROOT/acme must not exist.
 set -eu
-dir=${1:?usage: setup.sh DIR}
-[ ! -e "$dir" ] || { echo "setup.sh: $dir exists" >&2; exit 1; }
-remote=$dir/remote/acme/storefront.git
-repo=$dir/src/github.com/acme/storefront
-mkdir -p "$remote" "$repo"
-git init -q --bare -b main "$remote"
-cd "$repo"
-git init -q -b main
-git remote add origin "$remote"
+root=${1:?usage: setup.sh ROOT ORIGINS}
+origins=${2:?usage: setup.sh ROOT ORIGINS}
+[ ! -e "$root/acme" ] || { echo "setup.sh: $root/acme exists" >&2; exit 1; }
+
+# repo NAME: a repository with an origin, entered
+repo() {
+  git init -q --bare -b main "$origins/acme/$1.git"
+  mkdir -p "$root/acme/$1"
+  cd "$root/acme/$1"
+  git init -q -b main
+  git remote add origin "$origins/acme/$1.git"
+}
+
+repo api
+cat > README.md <<'MD'
+# api
+
+The API of the Acme shop.
+MD
+git add -A
+git commit -q -m "Start the API"
+git push -q -u origin main
+
+repo storefront
 
 cat > README.md <<'MD'
 # storefront
@@ -53,4 +69,3 @@ git add -A
 git commit -q -m "Start the cart"
 git commit -q --allow-empty -m "Add the checkout page"
 git push -q -u origin main
-echo "$repo"

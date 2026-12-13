@@ -5,24 +5,31 @@
 #
 #   api.png, storefront.png  a shell in each repository's main checkout
 #   <worktree>.png           a new worktree's tab: Claude Code just started,
-#                            reviewr, and a shell
+#                            and the panes layout.sh adds around it
 #
 # Each tab is opened in SESSION, shown in the app, shot, and closed. For the
 # shots, the app's window is made the size of scene.html's (1200 x 740
 # points); its size and what it showed are put back at the end. Keep the
 # Rex window on screen while it runs: macOS cannot shoot a hidden window.
 #
-# Needs ImageMagick: nix shell nixpkgs#imagemagick -c ./shoot.sh ...
+# make.sh runs it with all it needs; on its own, it needs ImageMagick
+# (nix shell nixpkgs#imagemagick -c ./shoot.sh ...).
 # Usage: shoot.sh SESSION CLIENT DIR WORKTREE...
 #   CLIENT    the app's label in `rex client ls`, on this Mac
 #   DIR       a directory with acme/api and acme/storefront, as they are to
 #             be shown: the pane headers show their paths
 #   WORKTREE  worktrees of acme/storefront, named as they are to be shown
+# LAYOUT names another file than layout.sh for a worktree's panes. DISMISS
+# is a text to click in Claude Code before the shot, to close a band a mod
+# of the recording Mac draws there.
 set -eu
 session=${1:?usage: shoot.sh SESSION CLIENT DIR WORKTREE...}
 client=${2:?usage: shoot.sh SESSION CLIENT DIR WORKTREE...}
 dir=${3:?usage: shoot.sh SESSION CLIENT DIR WORKTREE...}
 shift 3
+for d in "$dir/acme/api" "$dir/acme/storefront" "$@"; do
+  [ -d "$d" ] || { echo "shoot.sh: no $d" >&2; exit 1; }
+done
 here=$(cd "$(dirname "$0")" && pwd)
 out=$here/shots
 mkdir -p "$out"
@@ -41,12 +48,17 @@ was_frame=$(rexwin 'get {position, size} of window 1' | tr -d ' ')
 restore() {
   set +e
   if [ "$was_full" = true ]; then
-    rexwin 'set value of attribute "AXFullScreen" of window 1 to true' >/dev/null
+    # Asked while the window still moves, it may not go; ask until it has
+    for _ in 1 2 3 4 5; do
+      rexwin 'set value of attribute "AXFullScreen" of window 1 to true' >/dev/null
+      sleep 2
+      [ "$(rexwin 'get value of attribute "AXFullScreen" of window 1')" = true ] && break
+    done
   else
     rexwin "set position of window 1 to {$(echo "$was_frame" | cut -d, -f1,2)}" >/dev/null
     rexwin "set size of window 1 to {$(echo "$was_frame" | cut -d, -f3,4)}" >/dev/null
   fi
-  app do session.select session_id="$was_session" window_id="$was_window" >/dev/null 2>&1
+  app "do" session.select session_id="$was_session" window_id="$was_window" >/dev/null 2>&1
 }
 trap restore EXIT
 if [ "$was_full" = true ]; then
@@ -95,9 +107,9 @@ for row, line in enumerate(sys.stdin.read().split("\n"), 1):
 }
 
 shoot() { # window id, name
-  app do session.select session_id="$(r window ls --json | jq -r .session_id)" window_id="$1" >/dev/null
+  app "do" session.select session_id="$(r window ls --json | jq -r .session_id)" window_id="$1" >/dev/null
   # Notices the app shows (one from a click on a link, say) are not the demo's
-  for _ in 1 2 3; do app do client.notice.dismiss >/dev/null 2>&1 || true; done
+  for _ in 1 2 3; do app "do" client.notice.dismiss >/dev/null 2>&1 || true; done
   sleep 2
   n=$(window_number)
   [ -n "$n" ] || { echo "shoot.sh: the Rex window is not on screen" >&2; exit 1; }
@@ -129,19 +141,27 @@ shell_tab() { # name, directory
 # repository, the branch and the model
 settings=$(jq -cn --arg c "sh $here/statusline.sh" '{statusLine: {type: "command", command: $c}}')
 
+# shellcheck source=layout.sh
+. "${LAYOUT:-$here/layout.sh}"
+
 worktree_tab() { # worktree
   wt=$1
   name=$(basename "$wt")
-  reviewr='command -v herdr-reviewr >/dev/null && exec herdr-reviewr; exec "$SHELL"'
   res=$(r window new "shot-$name" -c "$wt" --json -- sh -c 'sleep 2; exec claude --settings "$1"' sh "$settings")
   w=$(echo "$res" | jq -r '.window_id')
   claude=$(echo "$res" | jq -r '.block_ids[0]')
-  # As the worktree's tab is laid out: Claude Code and reviewr over a shell
-  r split -b "$claude" -c "$wt" --split=below --ratio 33 --focus=false >/dev/null
-  r split -b "$claude" -c "$wt" --split=right --ratio 50 --focus=false -- sh -c "$reviewr" >/dev/null
+  lay_out "$wt" "$claude"
   wait_for "$claude" "❯" 40
-  # A mod on the recording Mac lists past sessions in a band; close it
-  click "$claude" "閉じる"
+  # Claude Code asks once whether to trust a new folder, with "No, exit"
+  # chosen; the choice below it trusts it
+  if screen "$claude" | grep -q "trust this folder"; then
+    r block send-key -b "$claude" down >/dev/null
+    sleep 0.5
+    r block send-key -b "$claude" enter >/dev/null
+    wait_for "$claude" "Claude Code v" 40
+    wait_for "$claude" "❯" 40
+  fi
+  [ -z "${DISMISS:-}" ] || click "$claude" "$DISMISS"
   sleep 3
   shoot "$w" "$name"
   close_window "$w"
