@@ -8,24 +8,24 @@ It has two parts: the Lua plugin, which Rex loads, and the `rex-workspaces` CLI,
 
 ## Install
 
-With Nix, the flake's package has both: the CLI in `bin/`, and the plugin in `share/rex-workspaces/lua/`.
+Each way below installs both parts, of the same version. Homebrew and Nix put the CLI in `bin/` and the plugin in `share/rex-workspaces/lua/`.
 
-```nix
-inputs.rex-workspaces.url = "github:babarot/rex-workspaces";
-```
+- [Homebrew](https://brew.sh/): `brew install babarot/tap/rex-workspaces`. The plugin is in `$(brew --prefix)/share/rex-workspaces/lua/`.
+- [Nix](https://nixos.org/): `nix profile install github:babarot/rex-workspaces`, or the flake as an input: `inputs.rex-workspaces.url = "github:babarot/rex-workspaces";`.
+- A [release](https://github.com/babarot/rex-workspaces/releases): the archive for your OS and CPU has the CLI and `lua/`. Put the CLI on your PATH and `lua/` where you like.
 
-Without Nix, build the CLI with `go build` and put the repository's `lua/` directory where Rex can load it.
+The plugin is needed on the machine whose Rex reads your `init.lua`, and the CLI on every machine a session runs on, found on its PATH. They are the same machine unless you open sessions on another host; then install the CLI there too, of the same version.
 
 Then, in `~/.config/rex/init.lua`:
 
 ```lua
-local lua = "/path/to/rex-workspaces/lua/"
+-- Where the plugin is: share/rex-workspaces/lua/ of the install
+local lua = "/opt/homebrew/share/rex-workspaces/lua/"
 package.path = lua .. "?.lua;" .. lua .. "?/init.lua;" .. package.path
 
 local workspaces = require("rex-workspaces")
 workspaces.setup{
-  bin = "/path/to/rex-workspaces", -- the CLI; from PATH without it
-  repos = "ghq list --full-path",   -- the repositories to pick from
+  repos = "ghq list --full-path", -- the repositories to pick from
 }
 rex.bind("cmd+n", "workspaces_open_repo")
 rex.bind("ctrl+cmd+n", "workspaces_open")
@@ -33,7 +33,7 @@ rex.bind("ctrl+cmd+n", "workspaces_open")
 
 | Option | What it is |
 |---|---|
-| `bin` | The CLI, on the machine the session runs on. Default: `rex-workspaces` from PATH |
+| `bin` | The CLI, on the machine the session runs on. Default: `rex-workspaces` from PATH, which works on any host the CLI is installed on |
 | `root` | Where worktrees go, as `<root>/<owner>/<repo>/<id>`. Default: `~/.rex/worktrees` |
 | `repos` | A command that prints the repositories to pick from, a path per line: a string for your login shell, or a list. Without it, only the focused pane's repository is offered; a path can be typed either way |
 | `history` | `function(repo)` returning more directories that conversations about a repository were held in |
