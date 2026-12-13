@@ -141,8 +141,8 @@ func (w *Watcher) handle(e Event) bool {
 
 // place finds the tab of a pane just made.
 func (w *Watcher) place(block string) {
-	window, err := w.Rex.WindowOf(block)
-	if err != nil || window == "" {
+	window, known, err := w.Rex.WindowOf(block)
+	if err != nil || !known {
 		w.unplaced[block] = true
 		return
 	}
@@ -163,6 +163,15 @@ func (w *Watcher) refresh() {
 		w.Log.Printf("can't read the panes: %v", err)
 		return
 	}
+	waiting := len(w.unplaced) > 0
+	defer func() {
+		// Tabs held back while a pane was unplaced are judged now
+		if waiting && len(w.unplaced) == 0 {
+			for id := range w.tabs {
+				w.maybeReclaim(id)
+			}
+		}
+	}()
 	panes := map[string]map[string]bool{}
 	for _, b := range blocks {
 		delete(w.unplaced, b.BlockID)

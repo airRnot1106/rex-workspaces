@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Event is what the watcher acts on, from rex events.
@@ -36,8 +37,9 @@ type Rex interface {
 	// Whether Rex knows the target anywhere on the server: "resolved" or
 	// "not_found". Anything else, an error included, is not knowing.
 	Resolve(kind, id string) (string, error)
-	// The tab a pane is in, or "" when Rex doesn't know it.
-	WindowOf(block string) (string, error)
+	// The tab a pane is in. known is false when Rex doesn't know the pane
+	// (yet); a pane Rex knows outside any tab has known true and no tab.
+	WindowOf(block string) (window string, known bool, err error)
 	// The session's events, until the connection ends.
 	Events(ctx context.Context, session string) (<-chan Event, error)
 	// Shows a notification in the session's apps.
@@ -59,8 +61,15 @@ func (c CLI) args(args ...string) []string {
 	return append(a, args...)
 }
 
+// A call that takes longer is taken as failed. The check before removal is
+// made under the repository's lock, which a hung call would keep from
+// everything else on the repository.
+const callTimeout = 10 * time.Second
+
 func (c CLI) run(args ...string) ([]byte, error) {
-	cmd := exec.Command(c.Bin, c.args(args...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, c.Bin, c.args(args...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -122,7 +131,7 @@ func (c CLI) Resolve(kind, id string) (string, error) {
 	return r.Results[0].Status, nil
 }
 
-func (c CLI) WindowOf(block string) (string, error) {
+func (c CLI) WindowOf(block string) (string, bool, error) {
 	var r struct {
 		Results []struct {
 			Status string `json:"status"`
@@ -132,12 +141,12 @@ func (c CLI) WindowOf(block string) (string, error) {
 		} `json:"results"`
 	}
 	if err := c.call("target.resolve", map[string]any{"kinds": []string{"block"}, "queries": []string{block}}, "", &r); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if len(r.Results) != 1 || r.Results[0].Status != "resolved" {
-		return "", nil
+		return "", false, nil
 	}
-	return r.Results[0].Target.WindowID, nil
+	return r.Results[0].Target.WindowID, true, nil
 }
 
 func (c CLI) Events(ctx context.Context, session string) (<-chan Event, error) {

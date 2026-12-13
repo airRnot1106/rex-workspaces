@@ -21,6 +21,7 @@ type fakeRex struct {
 	known    map[string]bool // windows Rex still knows anywhere
 	events   chan Event
 	notes    []string
+	tabless  map[string]bool // panes outside any tab
 }
 
 func (f *fakeRex) Instance() (string, error) {
@@ -46,15 +47,18 @@ func (f *fakeRex) Resolve(_, id string) (string, error) {
 
 func (f *fakeRex) Events(context.Context, string) (<-chan Event, error) { return f.events, nil }
 
-func (f *fakeRex) WindowOf(block string) (string, error) {
+func (f *fakeRex) WindowOf(block string) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, b := range f.blocks {
 		if b.BlockID == block {
-			return b.WindowID, nil
+			return b.WindowID, true, nil
 		}
 	}
-	return "", nil
+	if f.tabless[block] {
+		return "", true, nil
+	}
+	return "", false, nil
 }
 
 func (f *fakeRex) Notify(_, title, _ string) {
@@ -294,6 +298,18 @@ func TestNewPane(t *testing.T) {
 		eq(t, repo.got(), []string{"w1"})
 		_ = stop()
 	})
+}
+
+func TestTablessPane(t *testing.T) {
+	rex, repo, stop := start(t)
+	rex.mu.Lock()
+	rex.tabless = map[string]bool{"h": true}
+	rex.mu.Unlock()
+	rex.events <- Event{Type: "block_created", BlockID: "h"}
+	rex.free(rex.close("w1"))
+	settle()
+	eq(t, repo.got(), []string{"w1"})
+	_ = stop()
 }
 
 func TestRestartWhileWaiting(t *testing.T) {
