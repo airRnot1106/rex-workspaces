@@ -30,6 +30,21 @@ type Options struct {
 	Version string
 	// How long to wait for the processes of a closed tab to end
 	Wait time.Duration
+
+	// How often a watcher reads which version is wanted; 2 seconds when zero
+	wantEvery time.Duration
+	// How often questions are read and answers looked for; 200ms when zero
+	askEvery time.Duration
+	// How old a question is when its asker is taken to be gone; a minute
+	// when zero
+	staleAfter time.Duration
+}
+
+func or(d, otherwise time.Duration) time.Duration {
+	if d == 0 {
+		return otherwise
+	}
+	return d
 }
 
 // files are the watcher's lock, which it holds for as long as it runs and
@@ -70,7 +85,7 @@ func WaitSeen(o Options, tab string, timeout time.Duration) error {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("the watcher hasn't seen tab %s", tab)
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(or(o.askEvery, 200*time.Millisecond))
 	}
 }
 
@@ -90,7 +105,7 @@ func answer(ctx context.Context, o Options, seen func() []string) {
 			}
 			ask := filepath.Join(dir, e.Name())
 			// One whose asker was killed
-			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > time.Minute {
+			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > or(o.staleAfter, time.Minute) {
 				_ = os.Remove(ask)
 				_ = os.Remove(o.name() + ".seen." + token)
 				continue
@@ -101,7 +116,7 @@ func answer(ctx context.Context, o Options, seen func() []string) {
 				_ = writeFile(o.name()+".seen."+token, "")
 			}
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(or(o.askEvery, 200*time.Millisecond))
 	}
 }
 
@@ -247,7 +262,7 @@ func Serve(o Options) error {
 				replaced()
 				return
 			}
-			time.Sleep(2 * time.Second)
+			time.Sleep(or(o.wantEvery, 2*time.Second))
 		}
 	}()
 	logger := log.New(os.Stderr, "", log.LstdFlags)
