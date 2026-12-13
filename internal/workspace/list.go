@@ -39,7 +39,7 @@ func (r *Repo) List() ([]Entry, error) {
 		}
 		entry := Entry{Path: path, ID: filepath.Base(path), Branch: e.Branch, Locked: e.Locked, Prunable: e.Prunable}
 		if !e.Prunable {
-			if w, err := r.Worktree(path); err != nil {
+			if w, err := r.worktreeOf(path, e); err != nil {
 				entry.ReadError = err.Error()
 			} else {
 				owner, err1 := w.readOwner()

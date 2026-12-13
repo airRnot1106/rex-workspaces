@@ -2,6 +2,9 @@ package workspace
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/babarot/rex-workspaces/internal/git"
 )
@@ -42,6 +45,24 @@ func (w *Worktree) refresh() error {
 
 // Worktree returns the repository's worktree at path, which must be listed by
 // git worktree list: a directory that is not is somebody else's.
+// worktreeOf is the worktree of an entry of git worktree list, its admin
+// directory read from its .git file: the same as Worktree without running
+// git, for listing many.
+func (r *Repo) worktreeOf(path string, e git.Worktree) (*Worktree, error) {
+	data, err := os.ReadFile(filepath.Join(path, ".git"))
+	if err != nil {
+		return nil, err
+	}
+	admin, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
+	if !ok {
+		return nil, fmt.Errorf("%s/.git is not a worktree's", path)
+	}
+	if !filepath.IsAbs(admin) {
+		admin = filepath.Join(path, admin)
+	}
+	return &Worktree{Repo: r, Path: path, Admin: filepath.Clean(admin), Branch: e.Branch, Locked: e.Locked}, nil
+}
+
 func (r *Repo) Worktree(path string) (*Worktree, error) {
 	entry, err := r.Find(path)
 	if err != nil {
