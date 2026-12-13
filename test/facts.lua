@@ -94,6 +94,19 @@ test("runs nobody talked in don't count", function()
   S.eq(last("/r/a/web"), {})
 end)
 
+test("where a session ran is read once, unless its head was not written yet", function()
+  local function times() return (facts.conversations(run, { { "/r/a/web", "at", "/r/a/web" } })) end
+  local path = S.home .. "/.codex/sessions/2026/01/01/rollout-1.jsonl"
+  S.write(path, "")
+  S.eq(times(), {})
+  codex("1", "/r/a/web", '"cli"', "2026-01-02T00:00:00Z")
+  S.eq(times()["/r/a/web"] ~= nil, true)
+  -- Kept from the first read, though no real session moves
+  codex("1", "/r/a/api", '"cli"', "2026-01-02T00:00:00Z")
+  S.eq(times()["/r/a/web"] ~= nil, true)
+  S.forget()
+end)
+
 test("without Perl there are no times", function()
   S.eq({ facts.conversations(function() end, { { "a", "at", "/a" } }) }, { {}, {} })
 end)

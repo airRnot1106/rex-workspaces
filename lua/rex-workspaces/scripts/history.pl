@@ -57,19 +57,55 @@ if (opendir my $d, $claude) {
     add($id, "claude-code", glob "\Q$claude/$name\E/*.jsonl") if defined $id;
   }
 }
+# Where a Codex or Copilot CLI session ran is read from the head of its file,
+# which does not change once written, so it is kept in a cache: opening every
+# file each time takes long where file access is slow, as under security
+# software. An empty directory marks a session that is left out.
+my $cache_dir = ($ENV{XDG_CACHE_HOME} || "$ENV{HOME}/.cache") . "/rex-workspaces";
+my $cache_file = "$cache_dir/sessions.tsv";
+my (%cached, %kept, $changed);
+if (open my $h, "<", $cache_file) {
+  while (<$h>) { chomp; my ($path, $dir) = split /\t/, $_, 2; $cached{$path} = $dir // "" }
+}
+# The directory a session ran in, or undef. read returns it, "" for a
+# session left out, or undef while its head is not written yet, which is
+# then read again next time.
+sub where {
+  my ($path, $read) = @_;
+  my $dir = $cached{$path} // $read->();
+  return undef unless defined $dir;
+  $changed = 1 unless exists $cached{$path};
+  $kept{$path} = $dir;
+  return $dir eq "" ? undef : $dir;
+}
+
 my $codex = $ENV{CODEX_HOME} || "$ENV{HOME}/.codex";
 for my $path (glob "\Q$codex\E/sessions/*/*/*/*.jsonl") {
-  my $text = head($path, 8192);
-  my ($source) = $text =~ /"source":("[^"]*"|\{)/;
-  next if !$source || $source eq "{" || $source eq '"exec"';
-  my $id = $text =~ /"cwd":"([^"]+)"/ ? by_path($1) : undef;
+  my $dir = where($path, sub {
+    my $text = head($path, 8192);
+    my ($source) = $text =~ /"source":("[^"]*"|\{)/;
+    return undef unless $source;
+    return "" if $source eq "{" || $source eq '"exec"';
+    return $text =~ /"cwd":"([^"]+)"/ ? $1 : "";
+  });
+  my $id = defined $dir ? by_path($dir) : undef;
   add($id, "codex", $path) if defined $id;
 }
 my $copilot = $ENV{COPILOT_HOME} || "$ENV{HOME}/.copilot";
-for my $dir (glob "\Q$copilot\E/session-state/*") {
-  next unless -s "$dir/events.jsonl";
-  my $id = head("$dir/workspace.yaml", 8192) =~ /^cwd: (.+)$/m ? by_path($1) : undef;
-  add($id, "copilot", "$dir/events.jsonl") if defined $id;
+for my $session (glob "\Q$copilot\E/session-state/*") {
+  next unless -s "$session/events.jsonl";
+  my $dir = where("$session/workspace.yaml",
+    sub { head("$session/workspace.yaml", 8192) =~ /^cwd: (.+)$/m ? $1 : undef });
+  my $id = defined $dir ? by_path($dir) : undef;
+  add($id, "copilot", "$session/events.jsonl") if defined $id;
+}
+if ($changed || keys %kept != keys %cached) {
+  mkdir $cache_dir =~ s{/[^/]+$}{}r;
+  mkdir $cache_dir;
+  if (open my $h, ">", "$cache_file.$$") {
+    print $h "$_\t$kept{$_}\n" for sort keys %kept;
+    close $h and rename "$cache_file.$$", $cache_file;
+  }
 }
 
 for my $id (keys %files) {

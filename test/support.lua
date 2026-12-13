@@ -90,7 +90,7 @@ function S.worktrees(root)
   return found
 end
 
-function S.forget() S.sh('rm -rf "$HOME/.claude" "$HOME/.codex" "$HOME/.copilot"') end
+function S.forget() S.sh('rm -rf "$HOME/.claude" "$HOME/.codex" "$HOME/.copilot" "$HOME/.cache/rex-workspaces"') end
 
 -- Compares two values, tables by what is in them.
 local function show(v, indent)
