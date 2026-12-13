@@ -99,9 +99,9 @@ test("worktrees: the way to the session, the open ones, then by the last convers
   S.eq(S.rows(world.asked[2]), {
     "terminal | Go to the session | Running tests | codex working",
     "branch | fixing it | Which one? | ↑1 ↓1 · waiting",
-    "branch | old |  | ↓1 · 40d ago",
-    "branch | never |  | ↓1",
-    "branch | web-elsewhere | elsewhere | ↓1",
+    "branch | old |  | ↓1 · no tab · 40d ago",
+    "branch | never |  | ↓1 · no tab",
+    "branch | web-elsewhere | elsewhere | ↓1 · no tab",
   })
   S.forget()
 end)
@@ -115,7 +115,7 @@ test("a worktree kept when its tab was closed says why", function()
   S.sh('rex-workspaces reclaim --path "$1" --tab gone >/dev/null', fix)
   S.setup{ repos = list(web) }
   open_repo(world)
-  S.eq(S.rows(world.asked[2])[2], "branch | fix | kept: it has uncommitted changes | ")
+  S.eq(S.rows(world.asked[2])[2], "branch | fix | kept: it has uncommitted changes | no tab")
 end)
 
 test("more places where conversations were held", function()

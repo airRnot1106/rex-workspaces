@@ -164,7 +164,8 @@ end
 
 -- The picker's items for a repository's worktrees: how far each is from the
 -- default branch, and what the agent in it is doing, or when you last talked
--- with one there, or why it was kept when its tab was closed. Also returns
+-- with one there, or that it has no tab, or why it was kept when its tab
+-- was closed. Also returns
 -- what it is doing in the main checkout.
 local function worktree_items(repo, session_id)
   local places, paths, rows = {}, {}, {}
@@ -186,8 +187,9 @@ local function worktree_items(repo, session_id)
     local last
     if r.open then
       last = state and join(" ", state.app, state.word) or "open"
-    elseif r.time then
-      last = join(" ", agents[r.path], facts.ago(r.time, now))
+    else
+      -- Picking it opens a tab for it
+      last = join(" · ", "no tab", r.time and join(" ", agents[r.path], facts.ago(r.time, now)))
     end
     local b = branches[r.path]
     items[i] = {
