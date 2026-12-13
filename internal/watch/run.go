@@ -143,12 +143,26 @@ func wanted(wantPath string) string {
 	return strings.TrimSpace(string(data))
 }
 
+// writeFile replaces the file at path whole. The file written first has a
+// name of its own, as actions starting a watcher at once write .want together.
 func writeFile(path, content string) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(content+"\n"), 0o644); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(content + "\n"); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Chmod(0o644); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func spawn(o Options, logPath string) error {
