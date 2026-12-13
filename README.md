@@ -1,0 +1,82 @@
+# rex-workspaces
+
+A plugin for Rex, the terminal by Superlogical: a session per Git repository, and in it a tab per worktree, laid out as you like (an agent, a shell, an editor). Worktrees are made outside the repository, each on a branch of its own, and removed when their tab is closed, but only once their work is all in Git elsewhere.
+
+It has two parts: the Lua plugin, which Rex loads, and the `rex-workspaces` CLI, which makes, keeps track of and removes the worktrees.
+
+## Install
+
+With Nix, the flake's package has both: the CLI in `bin/`, and the plugin in `share/rex-workspaces/lua/`.
+
+```nix
+inputs.rex-workspaces.url = "github:babarot/rex-workspaces";
+```
+
+Without Nix, build the CLI with `go build` and put the repository's `lua/` directory where Rex can load it.
+
+Then, in `~/.config/rex/init.lua`:
+
+```lua
+local lua = "/path/to/rex-workspaces/lua/"
+package.path = lua .. "?.lua;" .. lua .. "?/init.lua;" .. package.path
+
+local workspaces = require("rex-workspaces")
+workspaces.setup{
+  bin = "/path/to/rex-workspaces", -- the CLI; from PATH without it
+  repos = "ghq list --full-path",   -- the repositories to pick from
+}
+rex.bind("cmd+n", "workspaces_open_repo")
+rex.bind("ctrl+cmd+n", "workspaces_open")
+```
+
+| Option | What it is |
+|---|---|
+| `bin` | The CLI, on the machine the session runs on. Default: `rex-workspaces` from PATH |
+| `root` | Where worktrees go, as `<root>/<owner>/<repo>/<id>`. Default: `~/.rex/worktrees` |
+| `repos` | A command that prints the repositories to pick from, a path per line: a string for your login shell, or a list. Without it, only the focused pane's repository is offered; a path can be typed either way |
+| `history` | `function(repo)` returning more directories that conversations about a repository were held in |
+| `base` | What a new branch starts from, in the main checkout. Default: `HEAD` |
+| `layout` | `function(wt)` returning a `rex.layout` for a worktree's tab. `wt` has `id`, `name`, `path`, `branch`, `root`, `repo` and `reopened`. `workspaces.pane(wt, command)` is a pane in the worktree. Default: `claude` beside a shell |
+
+## Actions
+
+| Action | What it does |
+|---|---|
+| `workspaces_open_repo` | Pick a repository, then go to its session, open one of its worktrees, or make a new one by typing its name |
+| `workspaces_open` | Make a worktree of the focused pane's repository and open a tab for it. With `path`, open that worktree |
+| `workspaces_finish` | Close the focused worktree's tab and remove the worktree, if nothing keeps it. Otherwise say why, and leave the tab |
+
+A new worktree gets an ID made up for it (`brave-harbor-0d49`), used for its directory and its branch; the name you type only names its tab, and you can type the same name twice.
+
+The picker lists a repository's worktrees with what is going on in each: what the agent in it is doing, `no tab` for one without a tab (picking it opens one), and `kept: <reason>` for one kept when its tab was closed.
+
+## When a worktree is removed
+
+Each session has a watcher, a `rex-workspaces watch` process the actions start. When a worktree's tab is closed and all its panes have been freed, it removes the worktree, and the branch it was made on, if all of these hold:
+
+- rex-workspaces made it.
+- Nothing is uncommitted, and no file is marked `assume-unchanged` or `skip-worktree`.
+- Its commits are all on another branch or a remote branch.
+- No process is running in it, and nobody has locked it (`git worktree lock`).
+
+Otherwise it is kept, and you get a notification saying why, which the picker shows too. Closing a tab and bringing it back with Undo Close keeps it: nothing is removed until Rex lets the tab go. Restarting Rex or closing a session removes nothing; the worktrees are left without a tab.
+
+`workspaces_finish` checks the same things first, leaving out the processes in the tab's own panes, and closes the tab only if nothing keeps the worktree. Those processes end with the tab, without asking: an agent in the middle of an answer, or an editor with unsaved changes, included.
+
+The branch is kept when a commit is only on it, or when it is checked out elsewhere. If the branch that held its last commit moved while the worktree was being removed, the commit is kept under `refs/rex-workspaces/kept/<id>`.
+
+### What this doesn't protect
+
+- Files Git ignores (`node_modules`, build output, `.env`) are removed with the worktree.
+- Only processes whose working directory is in the worktree count. A process outside it with files open inside isn't seen.
+- On another branch is not the same as pushed.
+- After a squash merge, the original commits are on no branch, so the worktree is kept even though the work is done.
+- A commit made from outside (`git -C <worktree> commit`) in the moment between reading the worktree's HEAD and removing it can be lost; Git can't hold the worktree still for that.
+- The branch is told to be the one rex-workspaces made by its reflog. When reflog entries expire (`gc.reflogExpire`, 90 days by default), an old worktree's branch is kept rather than removed.
+
+## Requirements
+
+- Rex, with the CLI on the session's machine
+- Git
+- `lsof` and `ps`
+- macOS or Linux
