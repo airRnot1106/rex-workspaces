@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -32,9 +33,33 @@ type Options struct {
 // which says its version; the version wanted, which a watcher of another
 // version reads and ends on; and its log.
 func (o Options) files() (lock, want, logs string) {
-	name := filepath.Join(o.Repo.Common,
-		"rex-workspaces-watch-"+strings.NewReplacer(":", "-", "/", "-").Replace(o.Session))
+	name := o.name()
 	return name + ".lock", name + ".want", name + ".log"
+}
+
+func (o Options) name() string {
+	return filepath.Join(o.Repo.Common,
+		"rex-workspaces-watch-"+strings.NewReplacer(":", "-", "/", "-").Replace(o.Session))
+}
+
+// seenPath is where the watcher writes, after each reading, its version and
+// the tabs it has seen in Rex, a line each.
+func (o Options) seenPath() string { return o.name() + ".seen" }
+
+// WaitSeen waits until a watcher of this version has seen the tab, so that it
+// will judge it when it closes.
+func WaitSeen(o Options, tab string, timeout time.Duration) error {
+	for deadline := time.Now().Add(timeout); ; {
+		data, _ := os.ReadFile(o.seenPath())
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		if lines[0] == o.Version && slices.Contains(lines[1:], tab) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the watcher hasn't seen tab %s", tab)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // Ensure starts a watcher for the session, unless one of this version runs.
@@ -159,7 +184,12 @@ func Serve(o Options) error {
 	}()
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	logger.Printf("watching %s for %s (version %s)", o.Session, o.Repo.Root, o.Version)
-	w := &Watcher{Rex: o.Rex, Repo: repo{o.Repo, o.Wait}, Session: o.Session, Log: logger}
+	w := &Watcher{Rex: o.Rex, Repo: repo{o.Repo, o.Wait}, Session: o.Session, Log: logger,
+		Seen: func(tabs []string) {
+			if err := writeFile(o.seenPath(), strings.Join(append([]string{o.Version}, tabs...), "\n")); err != nil {
+				logger.Printf("can't write the tabs seen: %v", err)
+			}
+		}}
 	err = w.Run(ctx)
 	logger.Printf("done: %v", err)
 	return err

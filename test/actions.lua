@@ -103,6 +103,22 @@ test("opening a worktree starts the session's watcher", function()
   S.eq(S.exec{ "test", "-e", web .. "/.git/rex-workspaces-watch-web.lock" }.ok, true)
 end)
 
+test("finishing a worktree with work in it keeps its tab and says why", function()
+  local world = start{ open = true }
+  S.sh('touch "$1/draft"', fix)
+  world.focused = fix
+  S.fails("kept fix: it has uncommitted changes", world.actions.workspaces_finish.run,
+    { client_id = "app", session_id = "web", block_id = "b2" })
+  S.eq(labels(world), { "shell", "fix" })
+end)
+
+test("finishing a tab that is not a worktree's", function()
+  local world = start{ open = true }
+  world.focused = web
+  S.fails("this tab is not a worktree's", world.actions.workspaces_finish.run,
+    { client_id = "app", session_id = "web", block_id = "b1" })
+end)
+
 test("the same name twice makes two worktrees", function()
   local world = start{ open = true }
   local a = pick(world, { text = "dev" })

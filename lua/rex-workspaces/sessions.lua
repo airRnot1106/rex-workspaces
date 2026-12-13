@@ -126,6 +126,35 @@ function M.main_state(session_id, taken, panes)
   return state_in(session_id, panes, function(w) return not taken[w] end)
 end
 
+-- The terminals of a tab's panes (ttys001), as ps names them. A pane whose
+-- terminal can't be told is left out, so its processes count as others'.
+function M.ttys(session_id, window_id)
+  local _, panes = M.tabs(session_id)
+  local ttys = {}
+  for _, pane in ipairs(panes) do
+    local p = pane.window_id == window_id and rex.block.call("com.superlogical.terminal", "process",
+      { session_id = session_id, block_id = pane.block_id })
+    local pid = p and p.child and p.child.pid
+    local tty = pid and host.run{ "ps", "-o", "tty=", "-p", tostring(pid) }
+    if tty and tty ~= "" and tty ~= "??" then ttys[#ttys + 1] = tty end
+  end
+  return ttys
+end
+
+-- The tab a pane is in.
+function M.tab_of(session_id, block_id)
+  local _, panes = M.tabs(session_id)
+  for _, pane in ipairs(panes) do
+    if pane.block_id == block_id then return pane.window_id end
+  end
+end
+
+-- Closes a tab for good: with no undo, its panes are freed at once.
+function M.close_tab(session_id, window_id)
+  local _, err = rex.call("session.close_window", { session_id = session_id, window_id = window_id })
+  if err then host.fail(err) end
+end
+
 -- Opens a tab. Returns its window_id.
 function M.new_tab(session_id, label, layout)
   local w, err = M.attached(rex.session.new_window, {

@@ -129,6 +129,22 @@ function M.watch(root, session_id)
   if err then rex.log("rex-workspaces: can't watch " .. session_id .. ": " .. err) end
 end
 
+-- Finishes the worktree open in a tab: if nothing in it but the tab's own
+-- panes keeps it, closes the tab, and the session's watcher removes it as it
+-- does any closed tab. Otherwise leaves the tab, and returns why. ttys are the
+-- terminals of the tab's panes, whose processes end with it.
+function M.finish(root, session_id, window_id, path, ttys)
+  local args = { "judge", "--path", path }
+  for _, t in ipairs(ttys) do
+    args[#args + 1] = "--ignore-tty"
+    args[#args + 1] = t
+  end
+  local verdict = must(M.cli((table.unpack or unpack)(args)))
+  if verdict.result ~= "removable" then return verdict.reason or verdict.result end
+  -- Closed with nobody to see it, the tab would be left alone as tabless
+  must(M.cli("watch", "--detach", "-C", root, "--session", session_id, "--seen", window_id))
+end
+
 -- A pane in the worktree. command is a list, or a string for sh; without it
 -- the pane is your shell.
 function M.pane(wt, command)

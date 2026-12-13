@@ -38,6 +38,9 @@ type Watcher struct {
 	Every time.Duration
 	// Called once the first reading of the tabs is done
 	Ready func()
+	// Called after each reading with the tabs seen in Rex, which are those
+	// it will judge when they close
+	Seen func(tabs []string)
 
 	instance string
 	tabs     map[string]*tab
@@ -153,6 +156,18 @@ func (w *Watcher) place(block string) {
 
 // refresh reads the tabs recorded for the session and their panes again.
 func (w *Watcher) refresh() {
+	defer func() {
+		if w.Seen == nil {
+			return
+		}
+		var seen []string
+		for id, t := range w.tabs {
+			if t.seen && !t.closed {
+				seen = append(seen, id)
+			}
+		}
+		w.Seen(seen)
+	}()
 	recorded, err := w.Repo.Tabs(w.Session)
 	if err != nil {
 		w.Log.Printf("can't read the worktrees: %v", err)

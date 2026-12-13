@@ -85,6 +85,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		detach   = fs.Bool("detach", false, "watch: start a watcher in the background unless one of this version runs")
 		rexBin   = fs.String("rex", "rex", "watch: the rex command")
 		rexSrv   = fs.String("rex-server", "", "watch: the Rex server, when not the default one")
+		seen     = fs.String("seen", "", "watch --detach: wait until the watcher has seen this tab")
 		ttys     strings_
 	)
 	fs.Var(&ttys, "ignore-tty", "a terminal whose processes are leaving with the tab (repeatable)")
@@ -205,7 +206,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 			Version: Version + " " + Revision, Wait: *wait}
 		if *detach {
 			var started bool
-			if started, err = watch.Ensure(o); err == nil {
+			if started, err = watch.Ensure(o); err == nil && *seen != "" {
+				err = watch.WaitSeen(o, *seen, 15*time.Second)
+			}
+			if err == nil {
 				return out(map[string]bool{"started": started})
 			}
 			break

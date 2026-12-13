@@ -87,6 +87,30 @@ function M.setup(opts)
   end
 
   rex.action{
+    name = "workspaces_finish",
+    title = "Workspaces: Finish Worktree",
+    description = "Close the focused worktree's tab and remove the worktree, if its work is all in Git elsewhere",
+    keywords = "git worktree done close remove",
+    run = function(ctx)
+      if host.needs_hand_over(ctx) then host.fail("finish it on the session's host") end
+      local session_id = ctx.session_id
+      local window_id = ctx.block_id and sessions.tab_of(session_id, ctx.block_id)
+      if not window_id then host.fail("no tab is focused") end
+      local repo, err = worktree.repo(host.pane_dir())
+      if repo == nil then host.fail(err) end
+      local entry
+      for _, e in ipairs(repo.worktrees) do
+        if e.tab == window_id then entry = e end
+      end
+      if not entry then host.fail("this tab is not a worktree's") end
+      local why = worktree.finish(repo.root, session_id, window_id, entry.path, sessions.ttys(session_id, window_id))
+      if why then host.fail("kept " .. (entry.label or entry.id) .. ": " .. why) end
+      sessions.close_tab(session_id, window_id)
+      return { path = entry.path, closed = window_id }
+    end,
+  }
+
+  rex.action{
     name = "workspaces_open_repo",
     title = "Workspaces: Open Repository…",
     description = "Go to a repository's session or a worktree in it, start a new one, or make the session",

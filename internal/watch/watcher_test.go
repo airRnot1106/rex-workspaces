@@ -356,3 +356,15 @@ func TestParseEvent(t *testing.T) {
 		t.Error("a client event was taken")
 	}
 }
+
+func TestSeen(t *testing.T) {
+	rex := &fakeRex{instance: "i1", known: map[string]bool{}, events: make(chan Event)}
+	rex.open("w1", "a")
+	repo := &fakeRepo{tabs: map[string]string{"w1": "/wt/one", "w9": "/wt/gone"}}
+	seen := make(chan []string, 1)
+	w := &Watcher{Rex: rex, Repo: repo, Session: "s", Log: log.New(io.Discard, "", 0),
+		Every: time.Hour, Seen: func(tabs []string) { seen <- tabs }}
+	go func() { _ = w.Run(context.Background()) }()
+	eq(t, <-seen, []string{"w1"}) // w9 is recorded, but not in Rex
+	close(rex.events)
+}
