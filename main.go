@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,7 +52,23 @@ const (
 	exitTaken  = 3 // create: try again with another ID
 	exitBusy   = 4 // create, reopen: another tab is being opened for it
 	exitNotOur = 5 // check, done, cancel: the mark is no longer this operation's
+	exitProto  = 6 // the plugin speaks another protocol than this CLI
 )
+
+// protocol is the version of what the plugin and this CLI agree on: the
+// commands, their flags, what they print and the exit codes. The plugin puts
+// --protocol and its own number before the command, and a CLI of another
+// number refuses before it reads anything else, so a command or flag it does
+// not know can't fail first. The numbers must be equal, so raise it when any
+// of that changes, a flag the plugin starts to pass included;
+// testdata/protocol.golden is a reminder for part of it.
+//
+// A call without --protocol is not checked: the watcher started by this CLI,
+// someone trying it by hand, and the plugin of v0.1.0, which predates it. That
+// plugin speaks protocol 1. When the number first goes past 1, either refuse
+// calls without --protocol (and pass it from spawn and the tests), or rename
+// what changes so that plugin fails on it as a usage error.
+const protocol = 1
 
 const usage = `Usage: rex-workspaces <command> [options]
 
@@ -87,6 +104,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 		return 0
+	}
+	if args[0] == "--protocol" {
+		if len(args) < 3 {
+			fmt.Fprint(stderr, usage)
+			return exitUsage
+		}
+		if args[1] != strconv.Itoa(protocol) {
+			fmt.Fprintf(stderr, "rex-workspaces: the plugin speaks protocol %s; this CLI (%s %s) speaks protocol %d\n",
+				args[1], Version, Revision, protocol)
+			return exitProto
+		}
+		args = args[2:]
 	}
 	cmd, args := args[0], args[1:]
 	fs := flag.NewFlagSet("rex-workspaces "+cmd, flag.ContinueOnError)
@@ -142,7 +171,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var err error
 	switch cmd {
 	case "version":
-		fmt.Fprintf(stdout, "rex-workspaces %s (%s)\n", Version, Revision)
+		fmt.Fprintf(stdout, "rex-workspaces %s (%s), protocol %d\n", Version, Revision, protocol)
 		return 0
 	case "where", "create":
 		var repo *workspace.Repo

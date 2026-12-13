@@ -1,0 +1,40 @@
+protocol 1
+
+commands:
+  where
+  create
+  reopen
+  check
+  done
+  cancel
+  judge
+  reclaim
+  list
+  watch
+  version
+
+flags:
+  -C
+  -base
+  -detach
+  -id
+  -ignore-tty
+  -instance
+  -label
+  -op
+  -path
+  -rex
+  -rex-server
+  -root
+  -seen
+  -session
+  -tab
+  -wait
+
+exit codes:
+  1 error
+  2 usage
+  3 taken
+  4 busy
+  5 not ours
+  6 protocol
