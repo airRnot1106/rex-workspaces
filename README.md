@@ -4,6 +4,8 @@ A plugin for Rex, the terminal by Superlogical: a session per Git repository, an
 
 It has two parts: the Lua plugin, which Rex loads, and the `rex-workspaces` CLI, which makes, keeps track of and removes the worktrees.
 
+![⌘N opens a repository as a session; ⌃⌘N starts a worktree in a tab of its own, with Claude Code ready in it](docs/demo.gif)
+
 ## Install
 
 With Nix, the flake's package has both: the CLI in `bin/`, and the plugin in `share/rex-workspaces/lua/`.

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rex-workspaces demo</title>
+<!--
+  The demo in the README. What is in a tab is a shot of the real one in the
+  Rex app (shots/, by shoot.sh); the sidebar, the pickers and the captions
+  are drawn here, at sizes measured on shots of the app and with icons cut
+  from them (assets/). render(t) draws the moment t seconds in.
+
+    scene.html               plays the demo
+    scene.html?t=SECONDS     draws one moment, for record.sh
+-->
+<style>
+  :root {
+    --side: #171820;
+    --outer: #16171e;
+    --pane: #222534;
+    --label: #8a8c99;
+    --side-text: #c3c5d0;
+    --side-dim: #80839a;
+    --sel-row: #2c2e38;
+    --picker: rgba(58, 61, 79, 0.98);
+    --field: rgba(255, 255, 255, 0.07);
+    --pick-sel: #979dbc;
+    --pick-sel-text: #1e2030;
+    --text: #e6e8ef;
+    --dim: #9a9daf;
+    --glyph: #8e91a0;
+    --term-fg: #c5cdf2;
+    --mono: "SF Mono", Menlo, monospace;
+    --ui: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0c0d12; }
+  #stage { position: relative; overflow: hidden; font-family: var(--ui); -webkit-font-smoothing: antialiased; }
+  #stage.backdrop { background: radial-gradient(1400px 800px at 20% 0%, #3b2a63 0%, #1c1930 55%, #111219 100%); }
+  #window {
+    position: absolute; z-index: 0; background: var(--outer); border-radius: 16px; overflow: hidden;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  .mask { display: inline-block; background: currentColor; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; flex: none; }
+
+  /* The sidebar */
+  #side { z-index: 2; position: absolute; left: 0; top: 0; bottom: 0; width: 293px; background: var(--side); }
+  .light { position: absolute; top: 18.5px; width: 13px; height: 13px; border-radius: 50%; }
+  .side-icon { position: absolute; color: #b4b7c4; }
+  .label { position: absolute; left: 20px; color: var(--label); font-size: 11px; font-weight: 600; line-height: 14px; white-space: nowrap; }
+  .tab {
+    position: absolute; left: 10px; right: 10px; height: 30px; border-radius: 15px;
+    color: var(--side-text); font-size: 13px; white-space: nowrap; overflow: hidden;
+  }
+  .tab.sel {
+    background: linear-gradient(#3a3c48, #31333f);
+    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.10) inset, 0 0.5px 0 rgba(255, 255, 255, 0.28) inset, 0 -0.5px 0 rgba(255, 255, 255, 0.22) inset;
+  }
+  .tab.sel .name { color: #e8eaf2; }
+  .tab img { position: absolute; left: 6.5px; top: 1.5px; width: 25px; height: 25px; }
+  /* Rex fades a name out where the row ends */
+  .tab .name {
+    position: absolute; left: 36.5px; top: 6.5px; line-height: 17px; right: 8px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  }
+  .tab .path { color: var(--side-dim); }
+  .tab .x {
+    position: absolute; right: 5px; top: 4.5px; width: 20px; height: 20px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.13); color: #d4d6df; display: none; align-items: center; justify-content: center;
+  }
+  .tab.hover .x { display: flex; }
+  .tab.hover .name { right: 30px; }
+  .tip {
+    position: absolute; z-index: 5; padding: 4px 9px; border-radius: 8px; background: #33353c; color: #d8dae2;
+    font-size: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.12) inset; white-space: nowrap;
+  }
+
+  /* Panes */
+  /* rex.ui.pick and rex.ui.input */
+  .prompt {
+    position: absolute; width: 330px; background: var(--picker); border-radius: 16px; padding: 5px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.16) inset;
+    font-size: 13px; color: var(--text);
+  }
+  .field {
+    height: 30px; margin: 0 0 10px; display: flex; align-items: center; padding: 0 5px;
+    background: var(--field); border-radius: 9px; position: relative;
+  }
+  .chip { background: rgba(255, 255, 255, 0.13); height: 20px; line-height: 20px; padding: 0 6px; border-radius: 6px; font-weight: 600; font-size: 12.5px; margin-right: 6px; }
+  .field .ph { color: #8f92a2; }
+  .caret { display: inline-block; width: 1.2px; height: 14px; background: #d7d9e6; vertical-align: -2.5px; }
+  .row { position: relative; display: flex; align-items: center; height: 28px; padding: 0 10px 0 0; border-radius: 8px; }
+  .row.two { height: 42px; }
+  .row.sel { background: var(--pick-sel); color: var(--pick-sel-text); }
+  .row .glyph { width: 32px; display: flex; justify-content: center; color: var(--glyph); flex: none; }
+  .row.sel .glyph { color: #22242f; }
+  .row .main { flex: 0 1 auto; min-width: 0; }
+  .row.wide .main { max-width: none; flex: 1; }
+  .row .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 16px; }
+  .row .sub { color: var(--dim); font-size: 11px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .detail { color: var(--dim); font-size: 12.5px; white-space: nowrap; margin-left: auto; padding-left: 8px; flex: 0 1 auto; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; }
+  .row.sel .sub, .row.sel .detail { color: #3b3f56; }
+  .row b { font-weight: 700; }
+  .row .hit, .row b.hit { color: #c3c8f2; }
+  .row.sel .hit { color: #23263a; }
+  .clear { margin-left: auto; width: 16px; height: 16px; border-radius: 50%; background: rgba(255, 255, 255, 0.28);
+    color: #3a3d4f; font-size: 9px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  .sep { height: 0.5px; background: rgba(255, 255, 255, 0.12); margin: 4px 0; }
+
+  /* What the demo adds over the window */
+  .keys { position: absolute; z-index: 10; display: flex; gap: 10px; transform: translateX(-50%); }
+  .keys span {
+    min-width: 64px; height: 64px; padding: 0 16px; border-radius: 14px; background: rgba(18, 19, 26, 0.9);
+    color: #f1f2f6; font: 600 30px var(--ui); display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.14) inset;
+  }
+  .caption {
+    position: absolute; transform: translateX(-50%); background: rgba(12, 12, 16, 0.92); color: #f4f4f7;
+    font-size: 20px; padding: 11px 22px; border-radius: 26px; white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+"use strict";
+
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const mask = (name, w, h, style = "") =>
+  `<span class="mask" style="width:${w}px;height:${h}px;-webkit-mask-image:url(assets/${name}.png);mask-image:url(assets/${name}.png);${style}"></span>`;
+
+// ---------------------------------------------------------------- drawing
+
+// The window: w x h points. s is a state (see the story below).
+function drawWindow(s, w, h) {
+  let out = `<div id="window" style="left:${s.wx}px;top:${s.wy}px;width:${w}px;height:${h}px">`;
+
+  // Sidebar
+  out += `<div id="side">`;
+  const lights = s.inactive ? ["#3b3c41", "#3b3c41", "#3b3c41"] : ["#ff5f57", "#febc2e", "#28c840"];
+  lights.forEach((c, i) => { out += `<span class="light" style="left:${18.5 + i * 23}px;background:${c}"></span>`; });
+  out += `<span class="side-icon" style="left:96px;top:15px">${mask("side-toggle", 22, 20)}</span>`;
+  out += `<span class="side-icon" style="left:197.5px;top:15px">${mask("side-actions", 80, 20)}</span>`;
+  out += `<span class="side-icon" style="left:14.5px;bottom:11.5px">${mask("side-filter", 20, 20)}</span>`;
+  out += `<span class="side-icon" style="left:228.5px;bottom:11.5px">${mask("side-newtab", 20, 20)}</span>`;
+  out += `<span class="side-icon" style="left:258.5px;bottom:11.5px">${mask("side-remote", 20, 20)}</span>`;
+  if (s.inactive) out += `<span style="position:absolute;left:215.5px;top:15.5px;width:6px;height:6px;border-radius:50%;background:#8aa6f0"></span>`;
+  let y = 51.5;
+  for (const ses of s.sessions) {
+    out += `<div class="label" style="top:${y}px">${esc(ses.label)}</div>`;
+    y += 23;
+    for (const tab of ses.tabs) {
+      const sel = tab.id === s.focus, hov = tab.id === s.hover;
+      const img = tab.icon === "claude" ? "tab-claude" : sel ? "tab-term-sel" : "tab-term";
+      out += `<div class="tab ${sel ? "sel" : ""} ${hov ? "hover" : ""}" id="tab-${tab.id}" style="top:${y}px">` +
+        `<img src="assets/${img}.png"><span class="name">${esc(tab.name)}` +
+        `${tab.path ? ` <span class="path">${esc(tab.path)}</span>` : ""}</span>` +
+        `<span class="x"><span style="font-size:10px">✕</span></span></div>`;
+      if (hov) out += `<div class="tip" style="left:${236}px;top:${y + 34}px">Close Tab</div>`;
+      y += 32;
+    }
+    y += 9;
+  }
+  out += `</div>`;
+
+  // The tab: a shot of the real one
+  const tab = s.sessions.flatMap((x) => x.tabs).find((x) => x.id === s.focus);
+  out += `<img src="shots/${tab.shot}.png" style="position:absolute;left:293px;top:0;width:${w - 293}px;height:${h}px">`;
+  out += overlayInWindow(s, w, h);
+  out += `</div>`;
+  return out;
+}
+
+function overlayInWindow(s, w, h) {
+  let out = "";
+  const p = s.prompt;
+  if (p) {
+    out += `<div class="prompt" style="left:${(w - 330) / 2}px;top:75.5px">`;
+    out += `<div class="field"><span class="chip">${esc(p.chip)}</span>` +
+      (p.typed ? `<span>${esc(p.typed)}</span><span class="caret"></span><span class="clear">✕</span>` : `<span class="caret"></span><span class="ph">${esc(p.ph)}</span>`) + `</div>`;
+    p.items.forEach((it, i) => {
+      const g = it.glyph || (it.open ? "term" : "folder");
+      const glyph = { term: mask("g-term", 17, 14), folder: mask("g-folder", 17, 14), branch: mask("g-branch", 15, 15) }[g];
+      const title = marked(it.title, p.typed);
+      out += `<div class="row ${it.sub ? "two" : ""} ${it.detail ? "" : "wide"} ${i === p.sel ? "sel" : ""}"><span class="glyph">${glyph}</span>` +
+        `<div class="main"><div class="title">${title}</div>${it.sub ? `<div class="sub">${esc(it.sub)}</div>` : ""}</div>` +
+        `${it.detail ? `<span class="detail">${esc(it.detail)}</span>` : ""}</div>`;
+    });
+    if (p.typed) {
+      out += `${p.items.length ? `<div class="sep"></div>` : ""}<div class="row wide ${p.items.length ? "" : "sel"}"><span class="glyph">${mask("g-text", 18, 16)}</span>` +
+        `<div class="main">Use “<b class="hit">${esc(p.typed)}</b>”</div></div>`;
+    }
+    out += `</div>`;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the story
+
+// Bold, in order, the letters of what was typed, as Rex's pickers do
+function marked(title, q) {
+  if (!q) return esc(title);
+  let out = "", k = 0;
+  for (const ch of title) {
+    if (k < q.length && ch.toLowerCase() === q[k].toLowerCase()) { out += `<b class="hit">${esc(ch)}</b>`; k++; }
+    else out += esc(ch);
+  }
+  return out;
+}
+function matches(title, q) {
+  let k = 0;
+  for (const ch of title.toLowerCase()) if (k < q.length && ch === q[k].toLowerCase()) k++;
+  return k === q.length;
+}
+
+const REPOS = [
+  { title: "acme/api", sub: "main (working)", detail: "2 tabs · 3m ago", open: true },
+  { title: "acme/storefront", detail: "2h ago" },
+  { title: "acme/docs", detail: "1d ago" },
+  { title: "acme/infra", detail: "3d ago" },
+  { title: "acme/mobile", detail: "6d ago" },
+  { title: "acme/design-system", detail: "12d ago" },
+  { title: "acme/analytics", detail: "28d ago" },
+];
+const FIRST = "fix-cart-total", SECOND = "try-redis-cache";
+
+// Times, in seconds
+const T = {
+  cmdN: 0.6, repoOpen: 0.9, typeRepo: 1.5, repoEnter: 2.6,
+  ctrlN: 3.9, nameOpen: 4.2, typeName: 4.7, nameEnter: 6.5,
+  ctrlN2: 9.2, nameOpen2: 9.5, typeName2: 10.0, nameEnter2: 11.8,
+  end: 15.5,
+};
+
+function typed(text, start, t, cps = 10) {
+  if (t < start) return "";
+  return text.slice(0, Math.min(text.length, Math.floor((t - start) * cps) + 1));
+}
+
+function captionAt(t) {
+  const lines = [
+    [0.2, 3.7, "⌘N opens a repository as a session"],
+    [3.8, 9.0, "⌃⌘N starts a worktree, with Claude Code ready in it"],
+    [9.1, T.end, "One more, in a tab of its own"],
+  ];
+  const hit = lines.find(([a, b]) => t >= a && t < b);
+  return hit && hit[2];
+}
+
+// A new worktree's tab: Claude Code, reviewr and a shell, as shot
+function worktreeTab(name) {
+  return { id: name, icon: "claude", name, shot: name };
+}
+
+function stateAt(t) {
+  const shell = (id, repo) => ({ id, icon: "term", name: "zsh", path: `~/src/github.com/acme/${repo}`, shot: repo });
+  const s = {
+    wx: 40, wy: 20,
+    sessions: [
+      { label: "acme/api", tabs: [shell("api-shell", "api"), { id: "api-claude", icon: "claude", name: "add-rate-limit" }] },
+    ],
+    focus: "api-shell",
+  };
+  const storefront = { label: "acme/storefront", tabs: [shell("sf-shell", "storefront")] };
+  const worktreePicker = (q, open) => ({ kind: "pick", chip: "storefront", ph: "New worktree's name", typed: q, sel: 0,
+    items: [{ title: "Go to the session", glyph: "term" }, ...open].filter((it) => matches(it.title, q)) });
+
+  // 1. ⌘N: a repository becomes a session
+  if (t >= T.cmdN && t < T.cmdN + 0.7) s.keys = ["⌘", "N"];
+  if (t >= T.repoOpen && t < T.repoEnter) {
+    const q = typed("store", T.typeRepo, t);
+    s.prompt = { kind: "pick", chip: "Repository", ph: "Filter, or type a path", typed: q, sel: 0,
+      items: REPOS.filter((r) => matches(r.title, q)) };
+  }
+  if (t >= T.repoEnter) {
+    s.sessions.push(storefront);
+    s.focus = "sf-shell";
+  }
+
+  // 2. ⌃⌘N: a worktree, in a tab of its own
+  if (t >= T.ctrlN && t < T.ctrlN + 0.7) s.keys = ["⌃", "⌘", "N"];
+  if (t >= T.nameOpen && t < T.nameEnter) s.prompt = worktreePicker(typed(FIRST, T.typeName, t), []);
+  if (t >= T.nameEnter) {
+    storefront.tabs.push(worktreeTab(FIRST));
+    s.focus = FIRST;
+  }
+
+  // 3. And another
+  if (t >= T.ctrlN2 && t < T.ctrlN2 + 0.7) s.keys = ["⌃", "⌘", "N"];
+  if (t >= T.nameOpen2 && t < T.nameEnter2) {
+    s.prompt = worktreePicker(typed(SECOND, T.typeName2, t),
+      [{ title: FIRST, detail: "open", glyph: "branch" }]);
+  }
+  if (t >= T.nameEnter2) {
+    storefront.tabs.push(worktreeTab(SECOND));
+    s.focus = SECOND;
+  }
+  s.caption = captionAt(t);
+  return s;
+}
+
+// ---------------------------------------------------------------- run
+
+const STAGE = { w: 1280, h: 832 }, WIN = { w: 1200, h: 740 };
+
+function render(t) {
+  const s = stateAt(t);
+  const stage = document.getElementById("stage");
+  let out = drawWindow(s, WIN.w, WIN.h);
+  if (s.keys) out += `<div class="keys" style="left:${STAGE.w / 2}px;top:560px">${s.keys.map((k) => `<span>${esc(k)}</span>`).join("")}</div>`;
+  if (s.caption) out += `<div class="caption" style="left:${STAGE.w / 2}px;top:774px">${esc(s.caption)}</div>`;
+  stage.innerHTML = out;
+}
+
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const stage = document.getElementById("stage");
+  stage.style.width = `${STAGE.w}px`; stage.style.height = `${STAGE.h}px`;
+  stage.classList.add("backdrop");
+  const fixed = q.get("t");
+  if (fixed !== null) {
+    render(Number(fixed));
+    document.title = "ready";
+    return;
+  }
+  const t0 = performance.now();
+  const loop = (now) => { render(((now - t0) / 1000) % T.end); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
