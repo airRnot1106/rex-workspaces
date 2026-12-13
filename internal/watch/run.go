@@ -58,7 +58,9 @@ func WaitSeen(o Options, tab string, timeout time.Duration) error {
 	ask, answer := o.name()+".ask."+token, o.name()+".seen."+token
 	defer os.Remove(ask)
 	defer os.Remove(answer)
-	if err := writeFile(ask, tab); err != nil {
+	// Only a watcher of this version answers: one being replaced by it may
+	// end before it takes in the tab's close
+	if err := writeFile(ask, o.Version+"\n"+tab); err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(timeout); ; {
@@ -73,15 +75,28 @@ func WaitSeen(o Options, tab string, timeout time.Duration) error {
 }
 
 // answer answers the questions asked of the watcher (WaitSeen) about tabs it
-// has seen, until ctx is done.
+// has seen, until ctx is done. A watcher that is being replaced answers none.
 func answer(ctx context.Context, o Options, seen func() []string) {
+	_, wantPath, _ := o.files()
+	dir, prefix := filepath.Dir(o.name()), filepath.Base(o.name())+".ask."
 	for ctx.Err() == nil {
-		asks, _ := filepath.Glob(o.name() + ".ask.*")
+		entries, _ := os.ReadDir(dir)
 		tabs := seen()
-		for _, ask := range asks {
-			tab, err := os.ReadFile(ask)
-			if err == nil && slices.Contains(tabs, strings.TrimSpace(string(tab))) {
-				token := strings.TrimPrefix(ask, o.name()+".ask.")
+		replaced := wanted(wantPath) != "" && wanted(wantPath) != o.Version
+		for _, e := range entries {
+			token, ok := strings.CutPrefix(e.Name(), prefix)
+			if !ok || strings.Contains(token, ".") {
+				continue
+			}
+			ask := filepath.Join(dir, e.Name())
+			// One whose asker was killed
+			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > time.Minute {
+				_ = os.Remove(ask)
+				continue
+			}
+			data, err := os.ReadFile(ask)
+			version, tab, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+			if err == nil && !replaced && version == o.Version && slices.Contains(tabs, tab) {
 				_ = writeFile(o.name()+".seen."+token, "")
 			}
 		}
