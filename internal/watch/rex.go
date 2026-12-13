@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -51,6 +54,21 @@ type Rex interface {
 type CLI struct {
 	Bin    string // rex
 	Server string // -S, when not the default one
+}
+
+// FindRex finds the rex command: from PATH, or else the Rex server that runs
+// this, which is the same program. A Rex server started by the app runs
+// actions with launchd's PATH, which has no rex on it. The watcher is given
+// what is found here, as it outlives its parent.
+func FindRex() string {
+	if p, err := exec.LookPath("rex"); err == nil {
+		return p
+	}
+	out, err := exec.Command("ps", "-o", "comm=", "-p", strconv.Itoa(os.Getppid())).Output()
+	if p := strings.TrimSpace(string(out)); err == nil && filepath.Base(p) == "rex" && filepath.IsAbs(p) {
+		return p
+	}
+	return "rex"
 }
 
 func (c CLI) args(args ...string) []string {

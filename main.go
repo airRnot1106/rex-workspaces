@@ -83,7 +83,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		instance = fs.String("instance", "", "the Rex server's instance ID")
 		wait     = fs.Duration("wait", 0, "how long to wait for the processes in it to end")
 		detach   = fs.Bool("detach", false, "watch: start a watcher in the background unless one of this version runs")
-		rexBin   = fs.String("rex", "rex", "watch: the rex command")
+		rexBin   = fs.String("rex", "", "watch: the rex command (default: rex from PATH, else the Rex server running this)")
 		rexSrv   = fs.String("rex-server", "", "watch: the Rex server, when not the default one")
 		seen     = fs.String("seen", "", "watch --detach: wait until the watcher has seen this tab")
 		ttys     strings_
@@ -201,6 +201,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		if *wait == 0 {
 			*wait = 10 * time.Second
+		}
+		if *rexBin == "" {
+			*rexBin = watch.FindRex()
 		}
 		o := watch.Options{Repo: repo, Session: *session, Rex: watch.CLI{Bin: *rexBin, Server: *rexSrv},
 			Version: Version + " " + Revision, Wait: *wait}
