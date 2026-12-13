@@ -58,3 +58,18 @@ func (r *Repo) List() ([]Entry, error) {
 	}
 	return entries, nil
 }
+
+// Tabs lists the worktrees with a tab recorded in the Rex session, by tab.
+func (r *Repo) Tabs(session string) (map[string]string, error) {
+	list, err := r.List()
+	if err != nil {
+		return nil, err
+	}
+	tabs := map[string]string{}
+	for _, e := range list {
+		if e.Tab != "" && e.Session == session {
+			tabs[e.Tab] = e.Path
+		}
+	}
+	return tabs, nil
+}

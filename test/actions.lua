@@ -96,6 +96,13 @@ test("a typed name: a worktree is made outside the repository, with an agent bes
   S.eq({ e.owned, e.label, e.tab }, { true, "new one", last_tab(world).window_id })
 end)
 
+test("opening a worktree starts the session's watcher", function()
+  local world = start{ open = true }
+  pick(world, { text = "new" })
+  S.eq(world.logged, {})
+  S.eq(S.exec{ "test", "-e", web .. "/.git/rex-workspaces-watch-web.lock" }.ok, true)
+end)
+
 test("the same name twice makes two worktrees", function()
   local world = start{ open = true }
   local a = pick(world, { text = "dev" })

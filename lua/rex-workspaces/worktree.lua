@@ -120,6 +120,15 @@ function M.finish_opening(wt, op, layout, open)
   return window_id
 end
 
+-- Makes sure the session's tabs are watched, so that a worktree is reclaimed
+-- when its tab is closed: starts the CLI's watcher unless one of its version
+-- runs. A failure is logged and doesn't stop the action, which has done what
+-- was asked.
+function M.watch(root, session_id)
+  local _, err = M.cli("watch", "--detach", "-C", root, "--session", session_id)
+  if err then rex.log("rex-workspaces: can't watch " .. session_id .. ": " .. err) end
+end
+
 -- A pane in the worktree. command is a list, or a string for sh; without it
 -- the pane is your shell.
 function M.pane(wt, command)

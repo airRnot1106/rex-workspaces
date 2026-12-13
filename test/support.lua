@@ -51,7 +51,8 @@ end
 function S.repo(label)
   local path = S.tmp .. "/src/" .. label
   S.sh([[
-    rm -rf "$1" "$3" "$4"
+    # A watcher the last test started may still be writing its log there
+    for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf "$1" "$3" "$4" 2>/dev/null && break; sleep 0.2; done
     git init -q --bare -b main "$3"
     git init -q -b main "$1"
     cd "$1"
@@ -201,7 +202,7 @@ end
 function S.rex(world)
   world = world or {}
   world.sessions = world.sessions or {}
-  for _, key in ipairs{ "answers", "asked", "queued", "hidden", "actions" } do world[key] = world[key] or {} end
+  for _, key in ipairs{ "answers", "asked", "queued", "hidden", "actions", "logged" } do world[key] = world[key] or {} end
   local attached, ids = { here = true }, 0
   local function new_id(prefix) ids = ids + 1 return prefix .. ids end
 
@@ -231,6 +232,7 @@ function S.rex(world)
   rex = {
     exec = setmetatable({}, { __call = function(_, argv) return S.exec(argv) end }),
     action = function(a) world.actions[a.name] = a end,
+    log = function(message) world.logged[#world.logged + 1] = message end,
     layout = {
       block = function(b)
         assert(b.flavor == "com.superlogical.terminal.shell")

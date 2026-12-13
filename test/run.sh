@@ -24,6 +24,9 @@ export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=fal
 export TMP HOME="$TMP/home" SHELL=/bin/sh
 mkdir "$HOME"
 (cd .. && go build -o "$TMP/bin/rex-workspaces" .)
+# The watchers the plugin starts must not reach a real Rex
+printf '#!/bin/sh\necho "no Rex in the tests" >&2\nexit 1\n' >"$TMP/bin/rex"
+chmod +x "$TMP/bin/rex"
 PATH="$TMP/bin:$PATH"
 unset CLAUDE_CONFIG_DIR CODEX_HOME COPILOT_HOME GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 

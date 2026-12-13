@@ -55,6 +55,7 @@ function M.setup(opts)
   local function opener(ctx, root)
     return function(wt, built)
       local session_id = sessions.open(root)
+      worktree.watch(root, session_id)
       local window_id = sessions.new_tab(session_id, wt.name, built)
       sessions.show(ctx, session_id)
       return window_id, session_id
@@ -75,6 +76,7 @@ function M.setup(opts)
   -- Goes to a worktree's tab, or opens one for it.
   local function open_worktree(ctx, repo, entry)
     local session_id = sessions.open(repo.root)
+    worktree.watch(repo.root, session_id)
     local tabs = sessions.tabs(session_id)
     if entry.tab and tabs[entry.tab] then
       sessions.show(ctx, session_id, entry.tab)
@@ -105,6 +107,7 @@ function M.setup(opts)
       if repo == nil then host.fail(err) end
       local open = not args.repo and sessions.find(sessions.label(repo.root))
       if open then
+        worktree.watch(repo.root, open)
         local choice = picker.ask_worktree(repo, open)
         if choice == nil then return end
         if type(choice) == "table" and choice.path then return open_worktree(ctx, repo, choice) end

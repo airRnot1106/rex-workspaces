@@ -12,7 +12,9 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/babarot/rex-workspaces/internal/watch"
 	"github.com/babarot/rex-workspaces/internal/workspace"
 )
 
@@ -42,6 +44,7 @@ Commands:
   judge    Say whether a worktree may be removed, and why not
   reclaim  Remove a worktree whose work is all elsewhere, or record why not
   list     List a repository's worktrees with what is known of each
+  watch    Follow a Rex session's tabs, and reclaim a worktree when its tab is closed
   version  Print the version
 
 Results are printed as JSON. Run rex-workspaces <command> -h for its options.
@@ -79,6 +82,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		session  = fs.String("session", "", "the Rex session of the window")
 		instance = fs.String("instance", "", "the Rex server's instance ID")
 		wait     = fs.Duration("wait", 0, "how long to wait for the processes in it to end")
+		detach   = fs.Bool("detach", false, "watch: start a watcher in the background unless one of this version runs")
+		rexBin   = fs.String("rex", "rex", "watch: the rex command")
+		rexSrv   = fs.String("rex-server", "", "watch: the Rex server, when not the default one")
 		ttys     strings_
 	)
 	fs.Var(&ttys, "ignore-tty", "a terminal whose processes are leaving with the tab (repeatable)")
@@ -183,6 +189,29 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if r, err = w.Reclaim(workspace.ReclaimOptions{Wait: *wait, Tab: *tab}); err == nil {
 				return out(r)
 			}
+		}
+	case "watch":
+		var repo *workspace.Repo
+		if err = need("session"); err == nil {
+			repo, err = workspace.FindRepo(*dir)
+		}
+		if err != nil {
+			break
+		}
+		if *wait == 0 {
+			*wait = 10 * time.Second
+		}
+		o := watch.Options{Repo: repo, Session: *session, Rex: watch.CLI{Bin: *rexBin, Server: *rexSrv},
+			Version: Version + " " + Revision, Wait: *wait}
+		if *detach {
+			var started bool
+			if started, err = watch.Ensure(o); err == nil {
+				return out(map[string]bool{"started": started})
+			}
+			break
+		}
+		if err = watch.Serve(o); err == nil {
+			return 0
 		}
 	case "list":
 		var repo *workspace.Repo
