@@ -25,7 +25,7 @@ now="$(mktemp -d)"
 trap 'rm -rf "$now"' EXIT
 for m in "${methods[@]}"; do
 	# Only the output schema: the rest is Rex's own description of the method
-	rex api describe "$m" | sed -n '/^Output schema:/,$p' >"$now/$m.describe"
+	rex api describe "$m" | awk '/^Output schema:/ { on = 1 } on && /^[A-Z][A-Za-z ]+:$/ && !/^Output schema:/ { exit } on' >"$now/$m.describe"
 done
 rex api call server.status | jq -r .api_revision >"$now/api_revision"
 

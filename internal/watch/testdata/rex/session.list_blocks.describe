@@ -68,36 +68,3 @@ Output schema:
   "additionalProperties": false
 }
 
-Request example:
-{
-  "session_id": "session:<uuid>"
-}
-
-Response example:
-{
-  "blocks": [
-    {
-      "block_id": "block:01234567-89ab-cdef-0123-456789abcde1",
-      "label": "shell",
-      "creator_name": "com.superlogical.terminal",
-      "flavor": "com.superlogical.terminal.shell",
-      "host_id": "0e9d6c1f-4a3b-4a52-9c85-2f6d3f6f2f10",
-      "placement": "placed",
-      "window_id": "window:<uuid>",
-      "owner": "client:<uuid>"
-    },
-    {
-      "block_id": "block:01234567-89ab-cdef-0123-456789abcde2",
-      "label": "logs",
-      "creator_name": "com.superlogical.terminal",
-      "flavor": "com.superlogical.terminal.shell",
-      "host_id": "0e9d6c1f-4a3b-4a52-9c85-2f6d3f6f2f10",
-      "placement": "detached"
-    }
-  ]
-}
-
-Validation notes:
-- Treat a `placement` you don't recognize like `detached`. The block exists and you can call its methods, but don't assume where it is shown.
-- Blocks are sorted by `block_id`.
-- To see where each block sits in its window and which one has focus, call `session.view`.
