@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -30,18 +29,22 @@ type Options struct {
 }
 
 // files are the watcher's lock, which it holds for as long as it runs and
-// which says its process and version, and its log.
-func (o Options) files() (lock, logs string) {
-	name := "rex-workspaces-watch-" + strings.NewReplacer(":", "-", "/", "-").Replace(o.Session)
-	return filepath.Join(o.Repo.Common, name+".lock"), filepath.Join(o.Repo.Common, name+".log")
+// which says its version; the version wanted, which a watcher of another
+// version reads and ends on; and its log.
+func (o Options) files() (lock, want, logs string) {
+	name := filepath.Join(o.Repo.Common,
+		"rex-workspaces-watch-"+strings.NewReplacer(":", "-", "/", "-").Replace(o.Session))
+	return name + ".lock", name + ".want", name + ".log"
 }
 
 // Ensure starts a watcher for the session, unless one of this version runs.
 // The watcher is detached from the caller (a new session, as setsid), so
-// that it outlives the action and the pane that started it. Returns whether
-// one was started.
+// that it outlives the action and the pane that started it. A watcher of
+// another version is sent no signal, as the process ID it had may have gone
+// to another process: it sees that this version is wanted and ends, and the
+// one started here takes its place. Returns whether one was started.
 func Ensure(o Options) (bool, error) {
-	lockPath, logPath := o.files()
+	lockPath, wantPath, logPath := o.files()
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return false, err
@@ -49,44 +52,35 @@ func Ensure(o Options) (bool, error) {
 	defer f.Close()
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		return true, spawn(o, logPath)
 	} else if !errors.Is(err, syscall.EWOULDBLOCK) {
 		return false, err
-	}
-
-	// One runs: the lock is held, so the process it names is that one
-	data, _ := os.ReadFile(lockPath)
-	pid, version, _ := strings.Cut(strings.TrimSpace(string(data)), " ")
-	if version == o.Version {
+	} else if running(lockPath) == o.Version {
 		return false, nil
 	}
-	// The process the lock names may have ended and its ID gone to another
-	// process: only one that is this session's watcher is stopped
-	if p, err := strconv.Atoi(pid); err == nil && p > 0 && isWatcher(p, o.Session) {
-		_ = syscall.Kill(p, syscall.SIGTERM)
-	}
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
-			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-			break
-		}
-		if time.Now().After(deadline) {
-			return false, fmt.Errorf("the watcher of version %q doesn't stop", version)
-		}
-		time.Sleep(100 * time.Millisecond)
+	if err := writeFile(wantPath, o.Version); err != nil {
+		return false, err
 	}
 	return true, spawn(o, logPath)
 }
 
-// isWatcher says whether the process is a watcher of the session.
-func isWatcher(pid int, session string) bool {
-	out, err := exec.Command("ps", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
-	if err != nil {
-		return false
+// running is the version of the watcher holding the lock, as it wrote it.
+func running(lockPath string) string {
+	data, _ := os.ReadFile(lockPath)
+	return strings.TrimSpace(string(data))
+}
+
+// wanted is the version an action last started a watcher of.
+func wanted(wantPath string) string {
+	data, _ := os.ReadFile(wantPath)
+	return strings.TrimSpace(string(data))
+}
+
+func writeFile(path, content string) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(content+"\n"), 0o644); err != nil {
+		return err
 	}
-	f := strings.Fields(string(out))
-	return len(f) > 1 && filepath.Base(f[0]) == "rex-workspaces" && f[1] == "watch" &&
-		strings.Contains(string(out), " --session "+session+" ")
+	return os.Rename(tmp, path)
 }
 
 func spawn(o Options, logPath string) error {
@@ -113,32 +107,56 @@ func spawn(o Options, logPath string) error {
 	return cmd.Process.Release()
 }
 
-// Serve is the watcher: it takes the session's lock, or ends at once when
-// another watcher has it, and follows the session until it is gone.
+// Serve is the watcher: it takes the session's lock and follows the session
+// until it is gone, or another version is wanted. While another watcher has
+// the lock it waits for it to end, unless that one is of its own version or
+// it is itself no longer wanted.
 func Serve(o Options) error {
-	lockPath, _ := o.files()
+	lockPath, wantPath, _ := o.files()
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+	for deadline := time.Now().Add(time.Minute); ; {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return err
+		}
+		if running(lockPath) == o.Version || wanted(wantPath) != o.Version {
 			return nil
 		}
-		return err
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the watcher of version %q doesn't end", running(lockPath))
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 	if err := f.Truncate(0); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(f, "%d %s\n", os.Getpid(), o.Version); err != nil {
+	if _, err := f.WriteAt([]byte(o.Version+"\n"), 0); err != nil {
 		return err
 	}
 
-	// Detached, it has no terminal to lose; SIGTERM is how it is replaced
+	// Detached, it has no terminal to lose
 	signal.Ignore(syscall.SIGHUP)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	ctx, replaced := context.WithCancel(ctx)
+	defer replaced()
+	go func() {
+		for ctx.Err() == nil {
+			if v := wanted(wantPath); v != "" && v != o.Version {
+				log.Printf("version %s is wanted", v)
+				replaced()
+				return
+			}
+			time.Sleep(2 * time.Second)
+		}
+	}()
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	logger.Printf("watching %s for %s (version %s)", o.Session, o.Repo.Root, o.Version)
 	w := &Watcher{Rex: o.Rex, Repo: repo{o.Repo, o.Wait}, Session: o.Session, Log: logger}
