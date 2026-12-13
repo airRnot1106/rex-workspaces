@@ -98,6 +98,12 @@ type served struct {
 // serve runs Serve in the test's process, and ends it with the test.
 func serve(t *testing.T, o Options, dir string) *served {
 	t.Helper()
+	// As Ensure does: a Serve that finds the lock held, as the test checks it,
+	// tries again only while it is wanted
+	_, want, _ := o.files()
+	if err := writeFile(want, o.Version); err != nil {
+		t.Fatal(err)
+	}
 	s := &served{done: make(chan struct{})}
 	go func() {
 		s.err = Serve(o)
@@ -197,15 +203,18 @@ func TestServeSessionDestroyed(t *testing.T) {
 
 func TestServeRemovesStaleQuestions(t *testing.T) {
 	o, dir, tab := watched(t, "v1")
-	o.staleAfter = 100 * time.Millisecond
-	serve(t, o, dir)
 	// Asked by one that was killed, and answered
 	ask, answer := o.name()+".ask.0123456789abcdef", o.name()+".seen.0123456789abcdef"
+	old := time.Now().Add(-time.Hour)
 	for _, f := range []string{ask, answer} {
 		if err := writeFile(f, o.Version+"\n"+tab); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Chtimes(f, old, old); err != nil {
+			t.Fatal(err)
+		}
 	}
+	serve(t, o, dir)
 	eventually(t, 10*time.Second, "a stale question and its answer are removed", func() bool {
 		_, err1 := os.Stat(ask)
 		_, err2 := os.Stat(answer)

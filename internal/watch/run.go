@@ -35,9 +35,6 @@ type Options struct {
 	wantEvery time.Duration
 	// How often questions are read and answers looked for; 200ms when zero
 	askEvery time.Duration
-	// How old a question is when its asker is taken to be gone; a minute
-	// when zero
-	staleAfter time.Duration
 }
 
 func or(d, otherwise time.Duration) time.Duration {
@@ -105,7 +102,7 @@ func answer(ctx context.Context, o Options, seen func() []string) {
 			}
 			ask := filepath.Join(dir, e.Name())
 			// One whose asker was killed
-			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > or(o.staleAfter, time.Minute) {
+			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > time.Minute {
 				_ = os.Remove(ask)
 				_ = os.Remove(o.name() + ".seen." + token)
 				continue
@@ -116,7 +113,17 @@ func answer(ctx context.Context, o Options, seen func() []string) {
 				_ = writeFile(o.name()+".seen."+token, "")
 			}
 		}
-		time.Sleep(or(o.askEvery, 200*time.Millisecond))
+		sleep(ctx, or(o.askEvery, 200*time.Millisecond))
+	}
+}
+
+// sleep waits for d, or until ctx is done.
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
 	}
 }
 
@@ -262,7 +269,7 @@ func Serve(o Options) error {
 				replaced()
 				return
 			}
-			time.Sleep(or(o.wantEvery, 2*time.Second))
+			sleep(ctx, or(o.wantEvery, 2*time.Second))
 		}
 	}()
 	logger := log.New(os.Stderr, "", log.LstdFlags)

@@ -262,14 +262,16 @@ func newFakeRex(t *testing.T) (CLI, string) {
 // ends on stop, or after 30 seconds.
 func stopAll(t *testing.T, dir string) {
 	_ = os.WriteFile(filepath.Join(dir, "stop"), nil, 0o644)
-	watchers, _ := pids(t, dir, "watcher")
-	for _, pid := range watchers {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-	}
+	// Read again as it waits: one started late writes its PID meanwhile
+	var watchers []int
 	eventually(t, 40*time.Second, "what the test started ends", func() bool {
-		_, w := pids(t, dir, "watcher")
-		_, e := pids(t, dir, "events")
-		return len(w)+len(e) == 0
+		all, alive := pids(t, dir, "watcher")
+		watchers = all
+		for _, pid := range alive {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+		_, events := pids(t, dir, "events")
+		return len(alive)+len(events) == 0
 	})
 	for _, pid := range watchers {
 		var ws syscall.WaitStatus
