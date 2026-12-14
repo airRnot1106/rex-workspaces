@@ -97,9 +97,9 @@ function M.setup(opts)
   end
 
   -- Makes a worktree and opens a tab for it. name names the tab; "" makes
-  -- one up.
-  local function new_worktree(ctx, root, name, vars)
-    local wt, window_id, session_id = worktree.create(root, name ~= "" and name or nil, base, layout_with(vars),
+  -- one up. Its branch starts from from, or base without it.
+  local function new_worktree(ctx, root, name, vars, from)
+    local wt, window_id, session_id = worktree.create(root, name ~= "" and name or nil, from or base, layout_with(vars),
       opener(ctx, root))
     return result(wt.path, wt.branch, root, session_id, window_id)
   end
@@ -260,11 +260,12 @@ function M.setup(opts)
   rex.action{
     name = "workspaces_open",
     title = "Workspaces: New Worktree…",
-    description = "Make a Git worktree and open a tab for it; with path, open one that is there",
+    description = "Make a Git worktree and open a tab for it, its branch starting from base if given; with path, open one that is there",
     keywords = "git worktree",
     -- vars goes to the layout as wt.vars (a first prompt for the agent)
-    args = { name = "string?", repo = "string?", path = "string?", vars = "object?" },
+    args = { name = "string?", repo = "string?", path = "string?", base = "string?", vars = "object?" },
     run = function(ctx, args)
+      if args.path and args.base then host.fail("base is only for a new worktree, not with path") end
       local dir = args.path or args.repo or host.pane_dir()
       -- compat(rex<1.0.2)
       local away = host.needs_hand_over(ctx)
@@ -308,11 +309,14 @@ function M.setup(opts)
 
       -- compat(rex<1.0.2)
       if away then
+        local given = { "name=" .. name, "repo=" .. dir }
+        if args.base then given[#given + 1] = "base=" .. args.base end
+        if vars then given[#given + 1] = vars end
         return host.hand_over(ctx, name ~= "" and name or "worktree", dir, "workspaces_open",
-          "name=" .. name, "repo=" .. dir, vars)
+          (table.unpack or unpack)(given))
       end
 
-      return new_worktree(ctx, repo.root, name, args.vars)
+      return new_worktree(ctx, repo.root, name, args.vars, args.base)
     end,
   }
 end

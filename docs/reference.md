@@ -30,7 +30,7 @@ Given to `workspaces.setup{ ... }`. All of them are optional.
 | Action | What it does |
 |---|---|
 | `workspaces_open_repo` | Pick a repository, then go to its session, open one of its worktrees, or make a new one by typing its name. A directory typed that is no repository gets a session too, after making it if it is not there (it asks first) |
-| `workspaces_open` | Make a worktree of the focused pane's repository and open a tab for it; from a pane outside any repository, of the session's repository. With `name` and `repo`, of that repository with no prompt. With `path`, open that worktree. `vars`, an object, goes to the layout as `wt.vars` |
+| `workspaces_open` | Make a worktree of the focused pane's repository and open a tab for it; from a pane outside any repository, of the session's repository. With `name` and `repo`, of that repository with no prompt. With `base`, its branch starts from that instead of the `base` option. With `path`, open that worktree. `vars`, an object, goes to the layout as `wt.vars` |
 | `workspaces_repos` | List the repositories the `repos` option prints, for a script or an agent: no prompt, nothing shown |
 | `workspaces_finish` | Close the focused worktree's tab and remove the worktree, if nothing keeps it. Otherwise say why, and leave the tab |
 

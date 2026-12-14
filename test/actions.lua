@@ -385,6 +385,30 @@ test("what a new branch starts from", function()
   S.eq(S.exec{ "git", "-C", web, "rev-parse", result.branch .. "@{upstream}" }.ok, false)
 end)
 
+test("base given to the action: the new branch starts from it, in a worktree of its own", function()
+  local world = start{}
+  local pr = S.sh([[
+    git -C "$1" switch -q -c pr
+    git -C "$1" commit -q --allow-empty -m "on pr"
+    git -C "$1" push -q origin pr
+    git -C "$1" switch -q main
+    git -C "$1" branch -q -D pr
+    git -C "$1" rev-parse origin/pr
+  ]], web)
+  local result = world.actions.workspaces_open.run(APP, { name = "review", repo = web, base = "origin/pr" })
+  S.eq(S.sh('git -C "$1" rev-parse HEAD', result.path), pr)
+  S.eq(result.branch:match(ID), result.branch)
+  local e = S.worktrees(web)[result.branch]
+  S.eq({ e.owned, e.label, e.tab }, { true, "review", last_tab(world).window_id })
+end)
+
+test("base with path is refused", function()
+  local world = start{ open = true }
+  S.fails("base is only for a new worktree, not with path", world.actions.workspaces_open.run, APP,
+    { path = shut, base = "origin/main" })
+  S.eq(labels(world), { "shell", "fix" })
+end)
+
 test("a layout of one's own, given what it needs to know", function()
   local plugin, seen
   local world = start({ open = true }, { layout = function(wt)
@@ -435,6 +459,8 @@ test("a session elsewhere, on an old server: the action is run there, out of sig
   world.actions.workspaces_open_repo.run(away, {})
   world.actions.workspaces_open.run(away, {})
   world.actions.workspaces_open.run(away, { name = "v", repo = "/there/web", vars = { prompt = "go" } })
+  world.actions.workspaces_open.run(away, { name = "pr", base = "origin/pr" })
+  world.actions.workspaces_open.run(away, { name = "both", repo = "/there/web", base = "origin/pr", vars = { prompt = "go" } })
   local got = {}
   for i, b in ipairs(world.hidden) do
     local c = b.options.command
@@ -444,6 +470,9 @@ test("a session elsewhere, on an old server: the action is run there, out of sig
     { "/there/web", "sh", "pane", "open repo", "workspaces_open_repo" },
     { "/there/web", "sh", "pane", "new", "workspaces_open", "name=new", "repo=/there/web" },
     { "/there/web", "sh", "pane", "v", "workspaces_open", "name=v", "repo=/there/web", 'vars={"prompt":"go"}' },
+    { "/there/web", "sh", "pane", "pr", "workspaces_open", "name=pr", "repo=/there/web", "base=origin/pr" },
+    { "/there/web", "sh", "pane", "both", "workspaces_open", "name=both", "repo=/there/web", "base=origin/pr",
+      'vars={"prompt":"go"}' },
   })
   S.eq(#world.asked, 1)
 end)
