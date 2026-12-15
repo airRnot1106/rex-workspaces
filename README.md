@@ -86,6 +86,6 @@ The branch is kept when a commit is only on it, or when it is checked out elsewh
 
 ## Development
 
-`mise tasks` lists the tasks: `mise run test`, `mise run lint` and `mise run test:lua` are what CI runs.
+`mise tasks` lists the tasks: `mise run test`, `mise run test:lua`, `mise run lint` and `mise run vuln` are what CI runs.
 
 The watcher's tests read what Rex printed, kept in `internal/watch/testdata/rex`. CI has no Rex, so before a release and after updating Rex, run `mise run test:rex` against yours: it says whether Rex still answers the same. If it doesn't, `mise run test:rex:capture` captures it again, in a session of its own; read the diff, then run the tests.
