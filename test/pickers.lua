@@ -99,9 +99,9 @@ test("worktrees: the way to the session, the open ones, then by the last convers
   S.eq(S.rows(world.asked[2]), {
     "terminal | Go to the session | Running tests | codex working",
     "branch | fixing it | Which one? | ↑1 ↓1 · waiting",
-    "branch | old |  | ↓1 · no tab · 40d ago",
-    "branch | never |  | ↓1 · no tab",
-    "branch | web-elsewhere | elsewhere | ↓1 · no tab",
+    "folder | old |  | ↓1 · no tab · 40d ago",
+    "folder | never |  | ↓1 · no tab",
+    "folder | web-elsewhere | elsewhere | ↓1 · no tab",
   })
   S.forget()
 end)
@@ -113,7 +113,7 @@ test("a worktree being opened says so", function()
   S.sh('rex-workspaces create -C "$1" --root "$2" --id half --label half >/dev/null', web, S.root)
   S.setup{ repos = list(web) }
   open_repo(world)
-  S.eq(S.rows(world.asked[2])[2], "branch | half |  | opening")
+  S.eq(S.rows(world.asked[2])[2], "clock | half |  | opening")
 end)
 
 test("a worktree kept when its tab was closed says why", function()
@@ -125,7 +125,7 @@ test("a worktree kept when its tab was closed says why", function()
   S.sh('rex-workspaces reclaim --path "$1" --tab gone >/dev/null', fix)
   S.setup{ repos = list(web) }
   open_repo(world)
-  S.eq(S.rows(world.asked[2])[2], "branch | fix | kept: it has uncommitted changes | no tab")
+  S.eq(S.rows(world.asked[2])[2], "package | fix | kept: it has uncommitted changes | no tab")
 end)
 
 test("more places where conversations were held", function()
@@ -162,6 +162,36 @@ test("without repos, the focused pane's repository", function()
   world.focused = S.tmp
   world.actions.workspaces_open_repo.run({ client_id = "app", block_id = "pane" }, {})
   S.eq(world.asked[2].items, {})
+end)
+
+test("the repository the focused pane is in comes first, from a worktree too", function()
+  local web, api, notes = S.repo("alice/web"), S.repo("alice/api"), S.repo("alice/notes")
+  local world = S.rex{ sessions = { { label = "alice/web", session_id = "web",
+    windows = { tab("w1", "shell", pane("shell")) } } } }
+  S.talked(api, 3600)
+  local function first(focused)
+    world.focused = focused
+    world.asked = {}
+    world.actions.workspaces_open_repo.run({ client_id = "app", session_id = "here", block_id = "pane" }, {})
+    local titles = {}
+    for i, item in ipairs(world.asked[1].items) do titles[i] = item.title end
+    return table.concat(titles, ", ")
+  end
+  S.setup{ repos = list(web, api, notes) }
+  S.eq(first(notes), "alice/notes, alice/web, alice/api")
+  S.eq(first(S.worktree(api, "fix")), "alice/api, alice/web, alice/notes")
+  S.eq(first(S.tmp), "alice/web, alice/api, alice/notes") -- outside Git
+  S.forget()
+end)
+
+test("a pane that can't be read leaves the order alone when there are repos", function()
+  local web, api = S.repo("alice/web"), S.repo("alice/api")
+  local world = S.rex()
+  S.talked(api, 60)
+  S.setup{ repos = list(web, api) }
+  world.actions.workspaces_open_repo.run({ client_id = "app", block_id = "pane" }, {})
+  S.eq(world.asked[1].items[1].title, "alice/api")
+  S.forget()
 end)
 
 test("repos as a string is for the login shell, and its failure is told", function()

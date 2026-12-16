@@ -6,13 +6,26 @@ local worktree = require("rex-workspaces.worktree")
 
 local M = {}
 
--- The repositories to choose from: what the repos option prints, or without
--- it the one the focused pane is in.
-local function choices(ctx, repos)
-  if repos == nil then
-    local here = ctx.block_id and worktree.repo(host.pane_dir())
-    return here and { here.root } or {}
+-- The main checkout of the repository the focused pane is in, or nil. Not
+-- being able to read the pane fails the action only when strict.
+local function focused_repo(ctx, strict)
+  if not ctx.block_id then return end
+  local dir
+  if strict then
+    dir = host.pane_dir()
+  else
+    local ok, found = pcall(host.pane_dir)
+    if not ok then return end
+    dir = found
   end
+  local repo = worktree.repo(dir)
+  return repo and repo.root
+end
+
+-- The repositories to choose from: what the repos option prints, or without
+-- it the one the focused pane is in (here).
+local function choices(here, repos)
+  if repos == nil then return here and { here } or {} end
   if type(repos) == "string" then
     -- A login shell, as the Rex server may have been started without your PATH
     repos = { "sh", "-c", [[exec "${SHELL:-sh}" -lc "$1"]], "rex-workspaces", repos }
@@ -58,11 +71,12 @@ local function join(separator, ...)
   return #kept > 0 and table.concat(kept, separator) or nil
 end
 
--- Sorts rows: the open ones first, then by the last conversation, and the
--- rest in the order they came in.
+-- Sorts rows: the one marked here first, then the open ones, then by the last
+-- conversation, and the rest in the order they came in.
 local function sort_rows(rows)
-  for i, r in ipairs(rows) do r.order = i end
+  for i, r in ipairs(rows) do r.order = i; r.here = r.here or false end
   table.sort(rows, function(a, b)
+    if a.here ~= b.here then return a.here end
     if a.open ~= b.open then return a.open end
     if a.time ~= b.time then return (a.time or 0) > (b.time or 0) end
     return a.order < b.order
@@ -116,11 +130,12 @@ local function work_in(path, branch, session_id)
   return #work > 0 and table.concat(work, ", ") or nil, count
 end
 
--- The picker's items for the repositories. At the end of a row is how many tabs
--- it has open, and when you last talked with an agent there; below the name,
--- the work going on, or else, for one that is open, the branch when it is
--- not the default one or has unpushed commits.
-local function repo_items(paths, history)
+-- The picker's items for the repositories, the one the focused pane is in
+-- (here) first, so that Return alone goes there. At the end of a row is how
+-- many tabs it has open, and when you last talked with an agent there; below
+-- the name, the work going on, or else, for one that is open, the branch when
+-- it is not the default one or has unpushed commits.
+local function repo_items(paths, history, here)
   local places = {}
   for _, path in ipairs(paths) do
     places[#places + 1] = { path, "at", path }
@@ -138,7 +153,7 @@ local function repo_items(paths, history)
 
   local rows, looked_at = {}, {}
   for _, path in ipairs(paths) do
-    rows[#rows + 1] = { path = path, open = open[path] ~= nil, time = times[path] }
+    rows[#rows + 1] = { path = path, open = open[path] ~= nil, time = times[path], here = path == here }
     -- Git takes too long for every repository, or for all you have talked
     -- about, so only for those open
     if open[path] then looked_at[#looked_at + 1] = path end
@@ -166,8 +181,9 @@ end
 -- The picker's items for a repository's worktrees: how far each is from the
 -- default branch, and what the agent in it is doing, or when you last talked
 -- with one there, or that it has no tab, or why it was kept when its tab
--- was closed. Also returns
--- what it is doing in the main checkout.
+-- was closed. The icon tells them apart: a branch for one with a tab, a
+-- folder for one without, a clock for one being opened, a package for one
+-- kept. Also returns what it is doing in the main checkout.
 local function worktree_items(repo, session_id)
   local places, paths, rows = {}, {}, {}
   local tabs, panes = sessions.tabs(session_id)
@@ -185,16 +201,17 @@ local function worktree_items(repo, session_id)
   local branches, now, items = facts.branches(host.run, paths), os.time(), {}
   for i, r in ipairs(rows) do
     local state = r.open and sessions.tab_state(session_id, r.tab.window_id, panes) or nil
-    local last
+    local last, icon
     if r.open then
-      last = state and join(" ", state.app, state.word) or "open"
+      last, icon = state and join(" ", state.app, state.word) or "open", "branch"
     elseif r.entry.opening then
       -- Being opened, or left so by an action that ended halfway: which, the
       -- mark's age tells when it is picked
-      last = "opening"
+      last, icon = "opening", "clock"
     else
       -- Picking it opens a tab for it
       last = join(" · ", "no tab", r.time and join(" ", agents[r.path], facts.ago(r.time, now)))
+      icon = r.entry.kept and "package" or "folder"
     end
     local b = branches[r.path]
     items[i] = {
@@ -202,7 +219,7 @@ local function worktree_items(repo, session_id)
       title = name_of(r.entry, r.tab),
       subtitle = (state and state.message) or (r.entry.kept and "kept: " .. r.entry.kept)
         or (r.entry.branch ~= name_of(r.entry, r.tab) and r.entry.branch ~= "" and r.entry.branch or nil),
-      icon = "branch",
+      icon = icon,
       detail = join(" · ", b and b.apart, last),
     }
   end
@@ -248,11 +265,12 @@ end
 -- Which repository, of those opts name or any by its path. Returns the path,
 -- or nil when cancelled.
 function M.ask_repo(ctx, opts)
+  local here = focused_repo(ctx, opts.repos == nil)
   local answer, why = rex.ui.pick{
     title = "Repository",
     placeholder = "Filter, or type a path",
     allow_other = true,
-    items = repo_items(choices(ctx, opts.repos), opts.history),
+    items = repo_items(choices(here, opts.repos), opts.history, here),
   }
   if answer == nil then
     if why == "cancelled" then return end

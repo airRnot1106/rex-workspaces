@@ -63,7 +63,7 @@ A checksum taken from the same release only shows that the download matches that
 
 A new worktree gets an ID made up for it (`brave-harbor-0d49`), used for its directory and its branch; the name you type only names its tab, and you can type the same name twice.
 
-The picker lists a repository's worktrees with what is going on in each: what the agent in it is doing, `no tab` for one without a tab (picking it opens one), and `kept: <reason>` for one kept when its tab was closed.
+The repository picker puts the one the focused pane is in first, worktree or not, so Return alone goes there. The picker lists a repository's worktrees with what is going on in each: what the agent in it is doing, `no tab` for one without a tab (picking it opens one), and `kept: <reason>` for one kept when its tab was closed. The icon tells them apart at a glance: a branch for one with a tab, a folder for one without, a package for one kept, and a clock for one being opened.
 
 ## When a worktree is removed
 
