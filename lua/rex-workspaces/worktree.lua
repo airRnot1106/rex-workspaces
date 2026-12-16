@@ -70,10 +70,6 @@ function M.repo(dir)
   return M.cli("list", "-C", dir)
 end
 
-function M.main_checkout(dir)
-  return must(M.repo(dir)).root
-end
-
 -- The worktree a layout is given: id, name (what its tab is called), path,
 -- branch, root (the main checkout), repo (owner/repo) and whether it was open
 -- before (reopened).

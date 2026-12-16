@@ -86,6 +86,41 @@ function M.setup(opts)
     return result(wt, window_id, repo.root)
   end
 
+  -- The repository of the focused pane, in dir. When that is in none (a
+  -- shell cd'ed home), the one the session is named after, found where the
+  -- session's other panes are. Fails when that can't be told, and with what
+  -- went wrong when dir is in a repository that can't be read.
+  local function here_repo(ctx, dir)
+    local repo, err = worktree.repo(dir)
+    if repo then return repo end
+    if not tostring(err):find("not a git repository", 1, true) or not ctx.session_id then host.fail(err) end
+
+    local label = sessions.label_of(ctx.session_id)
+    local found, asked, named = {}, { [dir] = true }, {}
+    local _, panes = sessions.tabs(ctx.session_id)
+    for _, pane in ipairs(label and panes or {}) do
+      local cwd = sessions.pane_dir(ctx.session_id, pane.block_id)
+      if cwd and not asked[cwd] then
+        asked[cwd] = true
+        local r = worktree.repo(cwd)
+        if r and named[r.root] == nil then
+          named[r.root] = sessions.label(r.root) == label
+          if named[r.root] then found[#found + 1] = r end
+        end
+      end
+    end
+    if #found == 1 then return found[1] end
+
+    local roots = {}
+    for i, r in ipairs(found) do roots[i] = r.root end
+    if #found > 1 then
+      host.fail(dir .. " is in no repository, and this session's panes are in more than one clone of "
+        .. label .. " (" .. table.concat(roots, ", ") .. "): cd into the one to use")
+    end
+    host.fail(dir .. " is in no repository" .. (label and (", nor is any pane of this session in " .. label) or "")
+      .. ": cd into the repository first")
+  end
+
   rex.action{
     name = "workspaces_finish",
     title = "Workspaces: Finish Worktree",
@@ -166,12 +201,24 @@ function M.setup(opts)
         host.fail("no worktree of " .. repo.root .. " at " .. args.path)
       end
 
+      -- Can't be asked from here when away: the CLI runs on the session's host
+      local repo
+      if not away then
+        if args.repo then
+          local err
+          repo, err = worktree.repo(args.repo)
+          if repo == nil then host.fail(err) end
+        else
+          repo = here_repo(ctx, dir)
+        end
+      end
+
       local name = args.name
       if name then
         local problem = worktree.name_problem(name)
         if problem then host.fail(problem) end
       else
-        name = picker.ask_name(dir:match("([^/]+)/*$") or dir)
+        name = picker.ask_name(repo and repo.repo or dir:match("([^/]+)/*$") or dir)
         if name == nil then return end
       end
 
@@ -180,7 +227,7 @@ function M.setup(opts)
           "name=" .. name, "repo=" .. dir)
       end
 
-      return new_worktree(ctx, worktree.main_checkout(dir), name)
+      return new_worktree(ctx, repo.root, name)
     end,
   }
 end

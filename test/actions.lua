@@ -168,11 +168,38 @@ test("the worktree action asks for a name, or makes one up", function()
   world.focused = fix
   world.answers = { "" }
   local result = world.actions.workspaces_open.run(APP, {})
-  S.eq({ world.asked[1].title, world.asked[1].confirm }, { "Worktree", "Open in fix" })
+  S.eq({ world.asked[1].title, world.asked[1].confirm }, { "Worktree", "Open in alice/web" })
   S.eq(result.branch:match(ID), result.branch)
   S.eq(result.path, S.root .. "/alice/web/" .. result.branch)
   S.eq(last_tab(world).label, result.branch)
   S.eq(world.queued[#world.queued], { world.sessions[1].session_id, last_tab(world).window_id })
+end)
+
+test("the worktree action from a pane outside the repository takes the session's", function()
+  local world = start{}
+  local function session(...)
+    local panes = {}
+    for i, cwd in ipairs{ ... } do panes[i] = { block_id = "b" .. i, cwd = cwd } end
+    world.sessions = { { label = "alice/web", session_id = "here", windows = { { window_id = "w1", panes = panes } } } }
+  end
+  world.focused = S.home
+  session(S.home, fix)
+  world.answers = { "" }
+  local result = world.actions.workspaces_open.run(APP, {})
+  S.eq(world.asked[1].confirm, "Open in alice/web")
+  S.eq(result.path, S.root .. "/alice/web/" .. result.branch)
+  S.eq(last_tab(world).label, result.branch)
+
+  -- No pane in it, or in two clones of it: which one can't be told
+  session(S.home)
+  S.fails(S.home .. " is in no repository, nor is any pane of this session in alice/web",
+    world.actions.workspaces_open.run, APP, {})
+  local other = S.tmp .. "/other/web"
+  S.sh('rm -rf "$2" && git clone -q "$1" "$2" && git -C "$2" remote set-url origin git@example.com:alice/web.git', web, other)
+  session(S.home, web, other)
+  S.fails("more than one clone of alice/web (" .. web .. ", " .. other .. ")", world.actions.workspaces_open.run, APP, {})
+  -- A path given is taken as it is
+  S.fails("not a git repository", world.actions.workspaces_open.run, APP, { repo = S.home })
 end)
 
 test("from a script: no prompt, and what is on screen stays", function()
