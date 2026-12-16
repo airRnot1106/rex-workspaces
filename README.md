@@ -45,7 +45,7 @@ rex.bind("ctrl+cmd+n", "workspaces_open")
 | Action | What it does |
 |---|---|
 | `workspaces_open_repo` | Pick a repository, then go to its session, open one of its worktrees, or make a new one by typing its name |
-| `workspaces_open` | Make a worktree of the focused pane's repository and open a tab for it. With `path`, open that worktree |
+| `workspaces_open` | Make a worktree of the focused pane's repository and open a tab for it; from a pane outside any repository, of the session's repository. With `path`, open that worktree |
 | `workspaces_finish` | Close the focused worktree's tab and remove the worktree, if nothing keeps it. Otherwise say why, and leave the tab |
 
 A new worktree gets an ID made up for it (`brave-harbor-0d49`), used for its directory and its branch; the name you type only names its tab, and you can type the same name twice.

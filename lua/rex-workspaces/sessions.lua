@@ -20,6 +20,21 @@ function M.find(label)
   end
 end
 
+-- The label of a session, or nil when it has none.
+function M.label_of(session_id)
+  local listed = rex.call("session.list", {})
+  for _, s in ipairs(listed and listed.sessions or {}) do
+    if s.session_id == session_id then return s.label ~= "" and s.label or nil end
+  end
+end
+
+-- The directory of the program running in a pane of a session, or nil when
+-- it can't be told.
+function M.pane_dir(session_id, block_id)
+  local p = rex.block.call("com.superlogical.terminal", "process", { session_id = session_id, block_id = block_id })
+  return p and ((p.foreground and p.foreground.cwd) or (p.child and p.child.cwd))
+end
+
 -- The repository's session, made with a shell in the main checkout when
 -- there is none.
 function M.open(root)

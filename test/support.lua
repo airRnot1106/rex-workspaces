@@ -198,7 +198,7 @@ end
 --   asked     the options of each prompt
 --   queued    what was sent to the app
 --   hidden    the blocks made outside any tab
---   focused   the directory of the focused pane
+--   focused   the directory of the focused pane; a session's pane is in its cwd
 function S.rex(world)
   world = world or {}
   world.sessions = world.sessions or {}
@@ -281,7 +281,16 @@ function S.rex(world)
     },
     block = { call = function(flavor, method, args)
       assert(flavor == "com.superlogical.terminal")
-      if method == "process" then return { foreground = { cwd = world.focused } } end
+      if method == "process" then
+        -- A pane of a session is where its cwd says; the focused one, the rest
+        local s = args.session_id and session(args.session_id)
+        for _, w in ipairs(s and s.windows or {}) do
+          for _, p in ipairs(w.panes) do
+            if p.block_id == args.block_id then return p.cwd and { foreground = { cwd = p.cwd } } end
+          end
+        end
+        return { foreground = { cwd = world.focused } }
+      end
       assert(method == "program_status", method)
       for _, w in ipairs(session(args.session_id).windows) do
         for _, p in ipairs(w.panes) do
