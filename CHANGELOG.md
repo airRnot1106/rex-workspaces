@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.2.1](https://github.com/babarot/rex-workspaces/compare/v0.2.0...v0.2.1) - 2026-12-16
+### Improvements
+- Tell worktrees apart by icon, and put the focused pane's repository first by @babarot in https://github.com/babarot/rex-workspaces/pull/11
+
 ## [v0.2.0](https://github.com/babarot/rex-workspaces/compare/v0.1.0...v0.2.0) - 2026-12-16
 ### New Features
 - Check that the plugin and the CLI speak the same protocol by @babarot in https://github.com/babarot/rex-workspaces/pull/3
