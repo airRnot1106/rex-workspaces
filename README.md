@@ -25,8 +25,10 @@ package.path = lua .. "?.lua;" .. lua .. "?/init.lua;" .. package.path
 
 local workspaces = require("rex-workspaces")
 workspaces.setup{
-  repos = "ghq list --full-path",       -- the repositories to pick from
-  repo_home = "~/src/github.com/you",  -- where a new one is made
+  -- the repositories to pick from: the directories under ~/src with a .git
+  repos = [[find ~/src -maxdepth 4 -name .git -prune | sed 's|/\.git$||']],
+  -- or, with ghq: repos = "ghq list --full-path",
+  repo_home = "~/src/github.com/you", -- where a new one is made
 }
 rex.bind("cmd+n", "workspaces_open_repo")
 rex.bind("ctrl+cmd+n", "workspaces_open")
@@ -36,7 +38,7 @@ rex.bind("ctrl+cmd+n", "workspaces_open")
 |---|---|
 | `bin` | The CLI, on the machine the session runs on. Default: `rex-workspaces` from PATH, which works on any host the CLI is installed on |
 | `root` | Where worktrees go, as `<root>/<owner>/<repo>/<id>`. Default: `~/.rex/worktrees` |
-| `repos` | A command that prints the repositories to pick from, a path per line: a string for your login shell, or a list. Without it, only the focused pane's repository is offered; a path can be typed either way |
+| `repos` | A command that prints the repositories to pick from, a path per line: a string for your login shell, so pipes work, or a list. It runs each time the picker opens, so keep it quick (`-maxdepth` for `find`). Without it, only the focused pane's repository is offered; a path can be typed either way |
 | `repo_home` | Your own repositories' directory, such as `~/src/github.com/you`. A name typed in the repository picker (`my-new-repo`) is then that directory's `my-new-repo`, and `owner/name` is `name` in the `owner` directory beside it. Without it, only a full path can be typed. A directory under its parent goes by `owner/repo` as its session's name even without an origin |
 | `history` | `function(repo)` returning more directories that conversations about a repository were held in |
 | `base` | What a new branch starts from, in the main checkout. Default: `HEAD` |
