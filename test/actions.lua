@@ -322,6 +322,48 @@ test("vars go to the layout, for a new worktree and for one opened again", funct
   S.eq(seen, { { prompt = prompt }, { prompt = "again" }, {} })
 end)
 
+test("the default layout gives vars.prompt to Claude Code as its first prompt", function()
+  local world = start{ open = true }
+  local prompt = "it's \"quoted\"\n$HOME `not run`"
+  local result = world.actions.workspaces_open.run(APP, { name = "task", repo = web, vars = { prompt = prompt } })
+  S.eq(last_tab(world).panes[1].options.command, { "claude", "--", prompt })
+  S.eq(result.panes[1].label, "agent")
+  -- No prompt, or an empty one: Claude Code waits for one
+  world.actions.workspaces_open.run(APP, { name = "plain", repo = web, vars = { prompt = "" } })
+  S.eq(last_tab(world).panes[1].options.command, { "sh", "-c", "claude" })
+end)
+
+test("the repositories, each with its session's name and whether it is open", function()
+  local world = start{ open = true }
+  local mine = S.repo("me/tool")
+  S.sh('git -C "$1" remote remove origin', mine)
+  local plain = S.tmp .. "/src/plain"
+  S.sh('mkdir -p "$1"', plain)
+  S.setup{ repos = { "printf", "%s\\n", web, mine, plain }, repo_home = S.tmp .. "/src/me" }
+  local cli = { client_id = "cli", session_id = "here", block_id = "pane" }
+  S.eq(world.actions.workspaces_repos.run(cli, {}), { repos = {
+    { path = web, name = "alice/web", open = true, session_id = "web" },
+    { path = mine, name = "me/tool", open = false },
+    { path = plain, name = "plain", open = false },
+  } })
+  S.eq({ world.asked, world.queued }, { {}, {} })
+  -- None listed
+  S.setup{ repos = { "true" } }
+  S.eq(world.actions.workspaces_repos.run(cli, {}), { repos = {} })
+end)
+
+test("listing the repositories without the repos option says to set it", function()
+  local world = start{}
+  S.setup{}
+  S.fails("no repos option: set repos in setup", world.actions.workspaces_repos.run, APP, {})
+end)
+
+test("a repos command that fails stops the listing with its words", function()
+  local world = start{}
+  S.setup{ repos = "echo nope >&2; exit 3" }
+  S.fails("can't list the repositories: nope", world.actions.workspaces_repos.run, APP, {})
+end)
+
 test("a worktree that is there, by its path", function()
   local world = start{ open = true }
   world.actions.workspaces_open.run(APP, { path = shut })

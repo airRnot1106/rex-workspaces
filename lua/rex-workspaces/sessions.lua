@@ -39,9 +39,34 @@ end
 -- clone; without one, owner/repo of where it is under M.home's parent, or else
 -- the directory's name. A directory that is no repository goes by the same.
 function M.label(root)
-  local url = host.git(root, "remote", "get-url", "origin")
+  return M.label_by(root, host.git(root, "remote", "get-url", "origin"))
+end
+
+-- The same, given the URL of root's origin (nil or "" without one).
+function M.label_by(root, url)
   local label = url and url:gsub("/+$", ""):gsub("%.git$", ""):match("[:/]([^:/]+/[^:/]+)$")
   return label or by_place(root) or root:match("([^/]+)$")
+end
+
+-- Asks each repository for its origin, several at a time
+local ORIGINS = [[
+[ $# -eq 0 ] || printf '%s\0' "$@" | xargs -0 -n 1 -P 16 sh -c \
+  'printf "%s\t%s\n" "$1" "$(git -C "$1" remote get-url origin 2>/dev/null)"' rex-workspaces
+exit 0
+]]
+
+-- The labels of many repositories, by path, in one command: what M.label
+-- says of each.
+function M.labels(paths)
+  local argv = { "sh", "-c", ORIGINS, "rex-workspaces" }
+  for _, path in ipairs(paths) do argv[#argv + 1] = path end
+  local out, err = host.run(argv)
+  if out == nil then host.fail("can't read the repositories' origins: " .. tostring(err)) end
+  local urls = {}
+  for path, url in out:gmatch("([^\t\n]+)\t([^\n]*)") do urls[path] = url end
+  local found = {}
+  for _, path in ipairs(paths) do found[path] = M.label_by(path, urls[path] ~= "" and urls[path] or nil) end
+  return found
 end
 
 -- Where a typed repository is: a full path (~ is the home directory), or
@@ -70,6 +95,18 @@ function M.find(label)
   for _, s in ipairs(listed.sessions or {}) do
     if s.label == label then return s.session_id end
   end
+end
+
+-- The sessions that are open, by label. Of two with the same label, the
+-- first, as M.find finds it.
+function M.ids()
+  local listed, err = rex.call("session.list", {})
+  if listed == nil then host.fail(err or "can't list the sessions") end
+  local found = {}
+  for _, s in ipairs(listed.sessions or {}) do
+    if s.label and s.label ~= "" and not found[s.label] then found[s.label] = s.session_id end
+  end
+  return found
 end
 
 -- The label of a session, or nil when it has none.
