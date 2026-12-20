@@ -42,7 +42,7 @@ rex.bind("ctrl+cmd+n", "workspaces_open")
 | `repo_home` | Your own repositories' directory, such as `~/src/github.com/you`. A name typed in the repository picker (`my-new-repo`) is then that directory's `my-new-repo`, and `owner/name` is `name` in the `owner` directory beside it. Without it, only a full path can be typed. A directory under its parent goes by `owner/repo` as its session's name even without an origin |
 | `history` | `function(repo)` returning more directories that conversations about a repository were held in |
 | `base` | What a new branch starts from, in the main checkout. Default: `HEAD` |
-| `layout` | `function(wt)` returning a `rex.layout` for a worktree's tab. `wt` has `id`, `name`, `path`, `branch`, `root`, `repo` and `reopened`. `workspaces.pane(wt, command)` is a pane in the worktree. Default: `claude` beside a shell |
+| `layout` | `function(wt)` returning a `rex.layout` for a worktree's tab. `wt` has `id`, `name`, `path`, `branch`, `root`, `repo`, `reopened` and `vars` (what `workspaces_open` was given as `vars`, else `{}`). `workspaces.pane(wt, command, { label = "agent" })` is a pane in the worktree; `command` is a list, or a string for `sh`, and `label`, optional, names the pane in the action's result. Default: `claude`, labeled `agent`, beside a shell |
 
 ## Verifying a release
 
@@ -62,8 +62,32 @@ A checksum taken from the same release only shows that the download matches that
 | Action | What it does |
 |---|---|
 | `workspaces_open_repo` | Pick a repository, then go to its session, open one of its worktrees, or make a new one by typing its name. A directory typed that is no repository gets a session too, after making it if it is not there (it asks first) |
-| `workspaces_open` | Make a worktree of the focused pane's repository and open a tab for it; from a pane outside any repository, of the session's repository. With `path`, open that worktree |
+| `workspaces_open` | Make a worktree of the focused pane's repository and open a tab for it; from a pane outside any repository, of the session's repository. With `name` and `repo`, of that repository with no prompt. With `path`, open that worktree. `vars`, an object, goes to the layout as `wt.vars` |
 | `workspaces_finish` | Close the focused worktree's tab and remove the worktree, if nothing keeps it. Otherwise say why, and leave the tab |
+
+Each action returns what it opened. `workspaces_open`, and `workspaces_open_repo` when it opens a worktree, return the worktree's `path` and `branch`, its session's name (`session`) and `session_id`, the tab's `window_id`, and its `panes`, each with `block_id` and `label`. A script finds the pane to work in by the label the layout gave it:
+
+```sh
+rex do workspaces_open name=fix-login repo=~/src/github.com/you/web --json |
+  jq -r '.panes[] | select(.label == "agent") | .block_id'
+```
+
+The tab is shown in the app the action ran in. Run from `rex do`, which is no app, it is opened without changing what is on screen; with `-C`, in that app.
+
+A layout can take a first prompt for the agent from `vars`. Its command is a list, so the prompt reaches the agent as it was typed, quotes and newlines included; pass `vars` with `--args`, from a file or stdin, to keep it out of the shell's quoting:
+
+```lua
+layout = function(wt)
+  local prompt = wt.vars.prompt
+  local agent = prompt and { "claude", "--", prompt } or "claude"
+  return rex.layout.horizontal(0.6, workspaces.pane(wt, agent, { label = "agent" }), workspaces.pane(wt))
+end,
+```
+
+```sh
+jq -n --arg prompt "$(cat task.md)" '{name: "task", repo: "/path/to/repo", vars: {prompt: $prompt}}' |
+  rex do workspaces_open --args - --json
+```
 
 A new worktree gets an ID made up for it (`brave-harbor-0d49`), used for its directory and its branch; the name you type only names its tab, and you can type the same name twice.
 

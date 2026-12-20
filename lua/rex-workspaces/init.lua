@@ -26,7 +26,7 @@ local M = {}
 M.pane = worktree.pane
 
 local function default_layout(wt)
-  return rex.layout.horizontal(0.6, M.pane(wt, "claude"), M.pane(wt))
+  return rex.layout.horizontal(0.6, M.pane(wt, "claude", { label = "agent" }), M.pane(wt))
 end
 
 -- opts.bin     the rex-workspaces CLI on the session's host ("rex-workspaces",
@@ -49,7 +49,8 @@ end
 -- opts.base    what a new branch starts from, in the main checkout ("HEAD")
 -- opts.layout  function(wt) returning a rex.layout; wt has id, name (its
 --              tab's), path, branch, root (the main checkout), repo
---              (owner/repo) and reopened (whether it was there before)
+--              (owner/repo), reopened (whether it was there before) and vars
+--              (what workspaces_open was given as vars, else empty)
 function M.setup(opts)
   opts = opts or {}
   local base = opts.base or "HEAD"
@@ -57,6 +58,14 @@ function M.setup(opts)
   worktree.bin = opts.bin or worktree.bin
   worktree.root = opts.root or worktree.root
   sessions.set_home(opts.repo_home)
+
+  -- The layout, given vars as well
+  local function layout_with(vars)
+    return function(wt)
+      wt.vars = vars or {}
+      return layout(wt)
+    end
+  end
 
   -- Makes the worktree's tab in the repository's session, and shows it.
   local function opener(ctx, root)
@@ -69,28 +78,34 @@ function M.setup(opts)
     end
   end
 
-  local function result(wt, window_id, root)
-    return { path = wt.path, branch = wt.branch, session = sessions.label(root), window_id = window_id }
+  -- What the actions that open a worktree's tab return: the worktree, its
+  -- session, the tab, and the tab's panes (block_id and label), for a script
+  -- to find the pane to work in.
+  local function result(path, branch, root, session_id, window_id)
+    return { path = path, branch = branch, session = sessions.label(root), session_id = session_id,
+      window_id = window_id, panes = sessions.panes(session_id, window_id) }
   end
 
   -- Makes a worktree and opens a tab for it. name names the tab; "" makes
   -- one up.
-  local function new_worktree(ctx, root, name)
-    local wt, window_id = worktree.create(root, name ~= "" and name or nil, base, layout, opener(ctx, root))
-    return result(wt, window_id, root)
+  local function new_worktree(ctx, root, name, vars)
+    local wt, window_id, session_id = worktree.create(root, name ~= "" and name or nil, base, layout_with(vars),
+      opener(ctx, root))
+    return result(wt.path, wt.branch, root, session_id, window_id)
   end
 
   -- Goes to a worktree's tab, or opens one for it.
-  local function open_worktree(ctx, repo, entry)
+  local function open_worktree(ctx, repo, entry, vars)
     local session_id = sessions.open(repo.root)
     worktree.watch(repo.root, session_id)
     local tabs = sessions.tabs(session_id)
     if entry.tab and tabs[entry.tab] then
       sessions.show(ctx, session_id, entry.tab)
-      return { path = entry.path, branch = entry.branch, session = sessions.label(repo.root), window_id = entry.tab }
+      return result(entry.path, entry.branch, repo.root, session_id, entry.tab)
     end
-    local wt, window_id = worktree.reopen(repo, entry, layout, opener(ctx, repo.root))
-    return result(wt, window_id, repo.root)
+    local wt, window_id
+    wt, window_id, session_id = worktree.reopen(repo, entry, layout_with(vars), opener(ctx, repo.root))
+    return result(wt.path, wt.branch, repo.root, session_id, window_id)
   end
 
   -- The repository of the focused pane, in dir. When that is in none (a
@@ -213,19 +228,23 @@ function M.setup(opts)
     title = "Workspaces: New Worktree…",
     description = "Make a Git worktree and open a tab for it; with path, open one that is there",
     keywords = "git worktree",
-    args = { name = "string?", repo = "string?", path = "string?" },
+    -- vars goes to the layout as wt.vars (a first prompt for the agent)
+    args = { name = "string?", repo = "string?", path = "string?", vars = "object?" },
     run = function(ctx, args)
       local dir = args.path or args.repo or host.pane_dir()
       local away = host.needs_hand_over(ctx)
+      -- Passed on as the action was given it, when it is run elsewhere. An
+      -- empty one is left out, as it may be encoded as [], which is no object
+      local vars = args.vars and next(args.vars) and "vars=" .. rex.json.encode(args.vars)
 
       if args.path then
         if away then
-          return host.hand_over(ctx, args.path:match("([^/]+)$"), dir, "workspaces_open", "path=" .. args.path)
+          return host.hand_over(ctx, args.path:match("([^/]+)$"), dir, "workspaces_open", "path=" .. args.path, vars)
         end
         local repo, err = worktree.repo(args.path)
         if repo == nil then host.fail(err) end
         for _, e in ipairs(repo.worktrees) do
-          if e.path == args.path then return open_worktree(ctx, repo, e) end
+          if e.path == args.path then return open_worktree(ctx, repo, e, args.vars) end
         end
         host.fail("no worktree of " .. repo.root .. " at " .. args.path)
       end
@@ -253,10 +272,10 @@ function M.setup(opts)
 
       if away then
         return host.hand_over(ctx, name ~= "" and name or "worktree", dir, "workspaces_open",
-          "name=" .. name, "repo=" .. dir)
+          "name=" .. name, "repo=" .. dir, vars)
       end
 
-      return new_worktree(ctx, repo.root, name)
+      return new_worktree(ctx, repo.root, name, args.vars)
     end,
   }
 end

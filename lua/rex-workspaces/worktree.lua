@@ -87,7 +87,8 @@ end
 
 -- Opens a tab for a new worktree, made from base. build(wt) returns its
 -- layout and is called before anything is made; open(wt, layout) makes the
--- tab and returns its window_id. Returns wt and the window_id.
+-- tab and returns its window_id and session_id. Returns wt, the window_id and
+-- the session_id.
 function M.create(dir, name, base, build, open)
   for _ = 1, 5 do
     local place = must(M.cli("where", "-C", dir, "--root", the_root()))
@@ -124,7 +125,7 @@ end
 -- Makes the tab of a worktree marked as being opened by op, and records it.
 -- While the mark is there, the worktree is not judged; a mark that has been
 -- replaced (the opening took too long) means the worktree is no longer ours
--- to give a tab.
+-- to give a tab. Returns the tab's window_id and its session_id.
 function M.finish_opening(wt, op, layout, open)
   local _, err, code = M.cli("check", "--path", wt.path, "--op", op)
   if code == NOT_OURS then host.fail("the worktree " .. wt.name .. " was opened elsewhere meanwhile") end
@@ -141,7 +142,7 @@ function M.finish_opening(wt, op, layout, open)
     host.fail("the worktree " .. wt.name .. " was opened elsewhere meanwhile; this tab is not recorded")
   end
   if done_err then host.fail(done_err) end
-  return window_id
+  return window_id, session_id
 end
 
 -- Makes sure the session's tabs are watched, so that a worktree is reclaimed
@@ -170,11 +171,13 @@ function M.finish(root, session_id, window_id, path, ttys)
 end
 
 -- A pane in the worktree. command is a list, or a string for sh; without it
--- the pane is your shell.
-function M.pane(wt, command)
+-- the pane is your shell. opts.label labels the pane, so that whoever opened
+-- the tab finds it by that in the action's result (agent).
+function M.pane(wt, command, opts)
   if type(command) == "string" then command = { "sh", "-c", command } end
   return rex.layout.block{
     flavor = host.SHELL,
+    label = opts and opts.label,
     options = { cwd = wt.path, command = command },
   }
 end

@@ -231,10 +231,37 @@ function M.new_tab(session_id, label, layout)
   return w.window_id
 end
 
+-- The panes of a tab, each with its block_id and label, as Rex lists them.
+-- A layout labels a pane to be found by it here (agent).
+function M.panes(session_id, window_id)
+  local panes = {}
+  local view = M.attached(rex.session.view, { session_id = session_id })
+  for _, w in ipairs(view and view.windows or {}) do
+    if w.window_id == window_id then
+      for _, layer in ipairs(w.layers) do
+        for _, b in ipairs(layer.blocks) do
+          panes[#panes + 1] = { block_id = b.block_id, label = b.label }
+        end
+      end
+    end
+  end
+  return panes
+end
+
+-- Whether a client has a screen to show things on. `rex do` runs an action as
+-- a client of its own, a cli, which has none: what it is asked to show is not
+-- delivered, and the command fails after the action has done its work. When
+-- the client can't be asked, it is taken for an app, as before.
+local function is_app(client_id)
+  local found = rex.call("client.inspect", { client_id = client_id })
+  local kind = found and found.client and found.client.info and found.client.info.kind
+  return found == nil or kind == "app"
+end
+
 -- Show a session, and a tab in it if given, in the app that ran the action.
 -- An agent or a script has no app, and leaves what is on screen alone.
 function M.show(ctx, session_id, window_id)
-  if ctx.client_id and (window_id or session_id ~= ctx.session_id) then
+  if ctx.client_id and (window_id or session_id ~= ctx.session_id) and is_app(ctx.client_id) then
     rex.client.queue("session.select", { session_id = session_id, window_id = window_id })
   end
 end
