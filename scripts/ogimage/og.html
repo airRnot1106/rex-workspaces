@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<!--
+  The share image of the repository (GitHub's social preview), 1280x640,
+  which scripts/ogimage.sh takes a screenshot of. The window is the demo's
+  (docs/demo): its sidebar drawn here with the icons cut from the Rex app,
+  and a shot of a real tab beside it.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>rex-workspaces og:image</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700;800&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --side: #171820; --outer: #16171e; --label: #8a8c99; --side-text: #c3c5d0; --side-dim: #80839a;
+  --word: #f1f0f7; --dim: #a9a6c4; --accent: #b9a6ff;
+  --head: "Geist", -apple-system, "Helvetica Neue", sans-serif;
+  --mono: "Geist Mono", "SF Mono", Menlo, monospace;
+  --ui: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; }
+body { background: radial-gradient(1200px 760px at 18% 0%, #3b2a63 0%, #1c1930 55%, #111219 100%); color: var(--word); -webkit-font-smoothing: antialiased; }
+.card { position: relative; width: 1280px; height: 640px; overflow: hidden; }
+h1 { margin: 0; font: 800 76px/1.02 var(--head); letter-spacing: -0.035em; }
+h1 em { font-style: normal; color: var(--accent); }
+p { margin: 0; font: 400 27px/1.45 var(--head); color: var(--dim); letter-spacing: -0.005em; }
+.url { font: 500 24px var(--mono); color: var(--dim); }
+.url b { color: var(--word); font-weight: 500; }
+
+/* the window, as the demo draws it */
+.win { position: absolute; background: var(--outer); border-radius: 16px; overflow: hidden; transform-origin: 0 0;
+  box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.08); font-family: var(--ui); }
+.mask { display: inline-block; background: currentColor; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; }
+.side { position: absolute; left: 0; top: 0; bottom: 0; width: 293px; background: var(--side); }
+.light { position: absolute; top: 18.5px; width: 13px; height: 13px; border-radius: 50%; }
+.side-icon { position: absolute; color: #b4b7c4; }
+.label { position: absolute; left: 20px; color: var(--label); font-size: 11px; font-weight: 600; line-height: 14px; white-space: nowrap; }
+.tab { position: absolute; left: 10px; right: 10px; height: 30px; border-radius: 15px; color: var(--side-text); font-size: 13px; white-space: nowrap; overflow: hidden; }
+.tab.sel { background: linear-gradient(#3a3c48, #31333f);
+  box-shadow: 0 0 0 .5px rgba(255,255,255,.10) inset, 0 .5px 0 rgba(255,255,255,.28) inset, 0 -.5px 0 rgba(255,255,255,.22) inset; }
+.tab.sel .name { color: #e8eaf2; }
+.tab img { position: absolute; left: 6.5px; top: 1.5px; width: 25px; height: 25px; }
+.tab .name { position: absolute; left: 36.5px; top: 6.5px; line-height: 17px; right: 8px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }
+.tab .path { color: var(--side-dim); }
+.shot { position: absolute; left: 293px; top: 0; height: 100%; }
+
+/* the words on the left, the window off the right edge */
+.text { position: absolute; left: 80px; top: 0; bottom: 0; width: 560px; display: flex; flex-direction: column; justify-content: center; }
+.text p { margin-top: 28px; }
+.text .url { margin-top: 44px; }
+.card > .win { left: 690px; top: 70px; transform: scale(1.32); }
+</style>
+</head>
+<body>
+<section class="card">
+  <div class="text">
+    <h1>A session per repository,<br><em>a tab per worktree.</em></h1>
+    <p>Worktrees for Rex, each in a tab laid out as you like: an agent, a shell, an editor.</p>
+    <div class="url">github.com/babarot/<b>rex-workspaces</b></div>
+  </div>
+  <div class="win" data-w="1100" data-h="740"></div>
+</section>
+
+<script>
+const A = "../../docs/demo/assets/", S = "../../docs/demo/shots/";
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const mask = (name, w, h) =>
+  `<span class="mask" style="width:${w}px;height:${h}px;-webkit-mask-image:url(${A}${name}.png);mask-image:url(${A}${name}.png)"></span>`;
+
+// The sessions in the sidebar: the demo's, after its last step
+const shell = (repo) => ({ icon: "term", name: "zsh", path: `~/src/github.com/acme/${repo}` });
+const SESSIONS = [
+  { label: "acme/api", tabs: [shell("api"), { icon: "claude", name: "add-rate-limit" }] },
+  { label: "acme/storefront", tabs: [shell("storefront"), { icon: "claude", name: "fix-cart-total", sel: true }, { icon: "claude", name: "try-redis-cache" }] },
+  { label: "acme/docs", tabs: [{ icon: "claude", name: "typo-in-install" }] },
+];
+
+function drawWindow(el) {
+  const w = +el.dataset.w, h = +el.dataset.h;
+  el.style.width = w + "px"; el.style.height = h + "px";
+  let out = `<div class="side">`;
+  ["#ff5f57", "#febc2e", "#28c840"].forEach((c, i) => { out += `<span class="light" style="left:${18.5 + i * 23}px;background:${c}"></span>`; });
+  out += `<span class="side-icon" style="left:96px;top:15px">${mask("side-toggle", 22, 20)}</span>`;
+  out += `<span class="side-icon" style="left:197.5px;top:15px">${mask("side-actions", 80, 20)}</span>`;
+  out += `<span class="side-icon" style="left:14.5px;bottom:11.5px">${mask("side-filter", 20, 20)}</span>`;
+  out += `<span class="side-icon" style="left:228.5px;bottom:11.5px">${mask("side-newtab", 20, 20)}</span>`;
+  out += `<span class="side-icon" style="left:258.5px;bottom:11.5px">${mask("side-remote", 20, 20)}</span>`;
+  let y = 51.5;
+  for (const ses of SESSIONS) {
+    out += `<div class="label" style="top:${y}px">${esc(ses.label)}</div>`;
+    y += 23;
+    for (const tab of ses.tabs) {
+      const img = tab.icon === "claude" ? "tab-claude" : tab.sel ? "tab-term-sel" : "tab-term";
+      out += `<div class="tab ${tab.sel ? "sel" : ""}" style="top:${y}px"><img src="${A}${img}.png">` +
+        `<span class="name">${esc(tab.name)}${tab.path ? ` <span class="path">${esc(tab.path)}</span>` : ""}</span></div>`;
+      y += 32;
+    }
+    y += 9;
+  }
+  out += `</div>`;
+  // the shot is 1812x1480 at 2x: keep its scale, and let the window crop it
+  out += `<img class="shot" src="${S}fix-cart-total.png" style="width:906px;height:740px">`;
+  el.innerHTML = out;
+}
+
+document.querySelectorAll(".win").forEach(drawWindow);
+</script>
+</body>
+</html>

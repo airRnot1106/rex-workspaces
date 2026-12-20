@@ -47,3 +47,7 @@ run = "scripts/rex-check.sh"
 [tasks."test:rex:capture"]
 description = "Capture internal/watch/testdata/rex again from the Rex server here, in a session of its own"
 run = "scripts/rex-fixtures.sh"
+
+[tasks.ogimage]
+description = "Draw the social preview image into dist/ogimage.png with headless Chrome"
+file = "scripts/ogimage.sh"
