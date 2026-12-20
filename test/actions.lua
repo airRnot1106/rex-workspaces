@@ -150,8 +150,85 @@ test("a typed path, also from the home directory", function()
   world.answers = { { text = "~/web" } }
   world.actions.workspaces_open_repo.run(APP, {})
   S.eq(world.sessions[1].label, "alice/web")
-  world.answers = { { text = S.tmp } }
-  S.fails("not a git repository", world.actions.workspaces_open_repo.run, APP, {})
+  world.answers = { { text = "web" } }
+  S.fails("type a full path, or set repo_home to open web", world.actions.workspaces_open_repo.run, APP, {})
+end)
+
+-- Answers the repository prompt with typed text, and then the rest.
+local function typed(world, text, ...)
+  world.answers = { { text = text }, ... }
+  return world.actions.workspaces_open_repo.run(APP, {})
+end
+local function is_dir(path) return S.exec{ "test", "-d", path }.ok end
+
+test("a directory that is no repository gets a session all the same", function()
+  local world = start{}
+  local plain = S.tmp .. "/plain"
+  S.sh('mkdir -p "$1"', plain)
+  local result = typed(world, plain .. "/")
+  S.eq(#world.asked, 1)
+  S.eq(world.sessions[1].label, "plain")
+  S.eq(world.sessions[1].windows[1].panes[1].options, { cwd = plain })
+  S.eq(result, { session_id = world.sessions[1].session_id, label = "plain" })
+  -- From a script too
+  world.actions.workspaces_open_repo.run({ session_id = "here" }, { repo = plain })
+  S.eq(#world.sessions, 1)
+end)
+
+test("a full path that is not there is made, when you say so", function()
+  local world = start{}
+  local new = S.tmp .. "/new/thing"
+  S.eq(typed(world, new), nil)
+  S.eq({ is_dir(new), world.sessions }, { false, {} })
+  typed(world, new, "make")
+  S.eq(world.asked[4].items[1].title, new)
+  S.eq(is_dir(new), true)
+  S.eq(world.sessions[1].label, "thing")
+  S.eq(world.sessions[1].windows[1].panes[1].options, { cwd = new })
+end)
+
+test("a script names what is there, and nothing is made for it", function()
+  local world = start{}
+  local new = S.tmp .. "/new/other"
+  S.fails(new .. " is not there", world.actions.workspaces_open_repo.run, { session_id = "here" }, { repo = new })
+  S.eq({ is_dir(new), world.asked }, { false, {} })
+end)
+
+test("nothing is made in a repository, or where a file is", function()
+  local world = start{}
+  S.fails("would be in a repository", typed, world, web .. "/sub/dir")
+  S.sh('touch "$1/file"', S.tmp)
+  S.fails("is no directory", typed, world, S.tmp .. "/file")
+  S.eq({ is_dir(web .. "/sub"), world.sessions }, { false, {} })
+end)
+
+test("with repo_home, a name is made there and owner/name beside it", function()
+  local world = start({}, { repo_home = S.tmp .. "/src/me/" })
+  typed(world, "gh-aa", "make")
+  S.eq({ world.asked[2].title, world.asked[2].items[1].title }, { "New directory", S.tmp .. "/src/me/gh-aa" })
+  -- In the home directory, shown from ~
+  typed(world, "~/new/place", "make")
+  S.eq({ world.asked[4].items[1].title, is_dir(S.home .. "/new/place") }, { "~/new/place", true })
+  S.eq(world.sessions[1].label, "me/gh-aa")
+  typed(world, "bob/tool", "make")
+  S.eq({ is_dir(S.tmp .. "/src/bob/tool"), world.sessions[3].label }, { true, "bob/tool" })
+  -- One that is there opens as before
+  typed(world, "alice/web")
+  S.eq(world.sessions[4].label, "alice/web")
+  -- The same again goes to the session it has
+  typed(world, "gh-aa")
+  S.eq({ #world.sessions, world.queued[#world.queued] }, { 4, { world.sessions[1].session_id } })
+  for _, bad in ipairs{ "./x", "../x", "x/", "a//b", "a/b/c", "a/../b" } do
+    S.fails("full path: " .. bad, typed, world, bad)
+  end
+  S.eq(#world.sessions, 4)
+end)
+
+test("with repo_home, a repository there without origin goes by owner/repo", function()
+  local world = start({}, { repo_home = S.tmp .. "/src/me" })
+  S.sh('git -C "$1" remote remove origin', web)
+  pick(world)
+  S.eq(world.sessions[1].label, "alice/web")
 end)
 
 test("a repository without origin goes by its directory", function()

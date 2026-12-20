@@ -262,8 +262,24 @@ function M.ask_worktree(repo, session_id)
   return { name = answer.text }
 end
 
--- Which repository, of those opts name or any by its path. Returns the path,
--- or nil when cancelled.
+-- Whether to make a directory that is not there, to open a session in.
+function M.ask_make(path)
+  -- With ~ for the home directory, as the row is cut short when long
+  local home = host.expand("~")
+  local shown = path:sub(1, #home + 1) == home .. "/" and "~" .. path:sub(#home + 1) or path
+  local answer, why = rex.ui.pick{
+    title = "New directory",
+    items = { { id = "make", title = shown, subtitle = "Make it and open a session in it", icon = "plus" } },
+  }
+  if answer == nil then
+    if why == "cancelled" then return false end
+    host.fail("can't ask whether to make it: " .. tostring(why))
+  end
+  return answer == "make"
+end
+
+-- Which repository, of those opts name or any typed, as sessions.place reads
+-- it. Returns the path, or nil when cancelled.
 function M.ask_repo(ctx, opts)
   local here = focused_repo(ctx, opts.repos == nil)
   local answer, why = rex.ui.pick{
@@ -278,7 +294,9 @@ function M.ask_repo(ctx, opts)
   end
   if type(answer) ~= "table" then return answer end
   if answer.text == "" then return end
-  return host.expand(answer.text)
+  local path, err = sessions.place(answer.text)
+  if path == nil then host.fail(err) end
+  return path
 end
 
 return M

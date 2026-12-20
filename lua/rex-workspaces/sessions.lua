@@ -3,12 +3,64 @@ local host = require("rex-workspaces.host")
 
 local M = {}
 
+-- Your own repositories' directory (~/src/github.com/you), set by setup: its
+-- name is the owner a bare name is made under, and its parent holds a
+-- directory per owner. nil when not set.
+M.home = nil
+
+-- The parent of M.home, as set and with its links resolved (once): a list of
+-- one or two, empty without M.home.
+local roots
+local function owner_roots()
+  if roots then return roots end
+  roots = {}
+  local parent = M.home and host.expand(M.home):gsub("/+$", ""):match("^(/.+)/[^/]+$")
+  if parent then
+    roots[1] = parent
+    local real = host.run{ "sh", "-c", [[cd "$1" 2>/dev/null && pwd -P]], "rex-workspaces", parent }
+    if real and real ~= "" and real ~= parent then roots[2] = real end
+  end
+  return roots
+end
+
+function M.set_home(home)
+  M.home, roots = home, nil
+end
+
+-- owner/repo of a directory right under one in the owner roots.
+local function by_place(dir)
+  for _, r in ipairs(owner_roots()) do
+    local rest = dir:sub(1, #r + 1) == r .. "/" and dir:sub(#r + 2)
+    if rest and rest:match("^[^/]+/[^/]+$") then return rest end
+  end
+end
+
 -- The session for a repository: owner/repo of its origin, the same for every
--- clone, or the directory's name without one.
+-- clone; without one, owner/repo of where it is under M.home's parent, or else
+-- the directory's name. A directory that is no repository goes by the same.
 function M.label(root)
   local url = host.git(root, "remote", "get-url", "origin")
   local label = url and url:gsub("/+$", ""):gsub("%.git$", ""):match("[:/]([^:/]+/[^:/]+)$")
-  return label or root:match("([^/]+)$")
+  return label or by_place(root) or root:match("([^/]+)$")
+end
+
+-- Where a typed repository is: a full path (~ is the home directory), or
+-- under M.home's parent, a name for one of your own or owner/name. Returns
+-- the path, or nil and why not.
+function M.place(typed)
+  if typed == "~" or typed:sub(1, 1) == "/" or typed:sub(1, 2) == "~/" then
+    return (host.expand(typed):gsub("(.)/+$", "%1"))
+  end
+  local parts = {}
+  for part in (typed .. "/"):gmatch("([^/]*)/") do parts[#parts + 1] = part end
+  for _, p in ipairs(parts) do
+    if p == "" or p == "." or p == ".." then return nil, "not a name or a full path: " .. typed end
+  end
+  if #parts > 2 then return nil, "type a name, owner/name or a full path: " .. typed end
+  local root = owner_roots()[1]
+  if not root then return nil, "type a full path, or set repo_home to open " .. typed end
+  local owner = #parts == 2 and parts[1] or M.home:gsub("/+$", ""):match("([^/]+)$")
+  return root .. "/" .. owner .. "/" .. parts[#parts]
 end
 
 -- The session of a repository, or nil when it is not open.

@@ -37,6 +37,12 @@ end
 --              per line: a string for your login shell, or a list. Without
 --              it, only the focused pane's repository is offered; a path can
 --              be typed either way
+-- opts.repo_home
+--              your own repositories' directory (~/src/github.com/you). A
+--              name typed for a repository that is not there is then made in
+--              it, and owner/name next to it; without it, only a full path is
+--              made. A directory under its parent goes by owner/repo
+--              without an origin as well
 -- opts.history function(repo) returning more directories that conversations
 --              about a repository were held in or under; repo has path and
 --              name
@@ -50,6 +56,7 @@ function M.setup(opts)
   local layout = opts.layout or default_layout
   worktree.bin = opts.bin or worktree.bin
   worktree.root = opts.root or worktree.root
+  sessions.set_home(opts.repo_home)
 
   -- Makes the worktree's tab in the repository's session, and shows it.
   local function opener(ctx, root)
@@ -121,6 +128,28 @@ function M.setup(opts)
       .. ": cd into the repository first")
   end
 
+  -- A session in a directory that is no repository: a new one, or one to
+  -- become one, made first when it is not there and making it may be asked
+  -- for. err is why it could not be opened as a repository.
+  local function open_dir(ctx, dir, err, may_make)
+    if dir:sub(1, 1) ~= "/" then host.fail(err) end
+    local state, real = host.look(dir)
+    if state == "missing" then
+      if not may_make then host.fail(dir .. " is not there") end
+      if not picker.ask_make(dir) then return end
+      real = host.make_dir(dir)
+    elseif state == "inside" then
+      host.fail(dir .. " would be in a repository")
+    elseif state == "other" then
+      host.fail(dir .. " is no directory")
+    elseif state ~= "plain" then
+      host.fail(err)
+    end
+    local session_id, label = sessions.open(real)
+    sessions.show(ctx, session_id)
+    return { session_id = session_id, label = label }
+  end
+
   rex.action{
     name = "workspaces_finish",
     title = "Workspaces: Finish Worktree",
@@ -163,7 +192,7 @@ function M.setup(opts)
       if dir == nil then return end
 
       local repo, err = worktree.repo(dir)
-      if repo == nil then host.fail(err) end
+      if repo == nil then return open_dir(ctx, dir, err, args.repo == nil) end
       local open = not args.repo and sessions.find(sessions.label(repo.root))
       if open then
         worktree.watch(repo.root, open)
