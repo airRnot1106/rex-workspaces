@@ -120,8 +120,16 @@ for name in ("document folder branch terminal code server database package globe
   ICONS[name] = true
 end
 
--- A JSON decoder standing in for rex.json, enough for what the CLI prints.
+-- A JSON decoder standing in for rex.json, enough for what the CLI prints,
+-- and an encoder enough for flat objects of strings.
 json = {}
+function json.encode(t)
+  local keys, parts = {}, {}
+  for k in pairs(t) do keys[#keys + 1] = k end
+  table.sort(keys)
+  for i, k in ipairs(keys) do parts[i] = ("%q:%q"):format(k, t[k]):gsub("\\\n", "\\n") end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
 function json.decode(text)
   local pos = 1
   local function space() pos = text:find("[^ \t\r\n]", pos) or #text + 1 end
@@ -215,7 +223,8 @@ function S.rex(world)
   local function panes_of(layout, found)
     found = found or {}
     if layout.block then
-      found[#found + 1] = { block_id = new_id("block"), label = layout.block.label, options = layout.block.options }
+      found[#found + 1] = { block_id = new_id("block"), label = layout.block.label or "shell",
+        options = layout.block.options }
     else
       for _, part in ipairs(layout.parts) do panes_of(part, found) end
     end
@@ -246,6 +255,10 @@ function S.rex(world)
       if method == "session.list" then return { sessions = world.sessions } end
       if method == "server.status" then return { instance_id = "instance" } end
       if method == "session.attach" then attached[args.session_id] = true return {} end
+      -- The app is "app"; any other client is `rex do`'s own
+      if method == "client.inspect" then
+        return { client = { client_id = args.client_id, info = { kind = args.client_id == "app" and "app" or "cli" } } }
+      end
       assert(method == "session.create", method)
       local s = { label = args.label, session_id = new_id("session"), windows = {} }
       for i, w in ipairs(args.initial_windows) do

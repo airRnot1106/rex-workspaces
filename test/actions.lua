@@ -75,7 +75,8 @@ test("a worktree without a tab: it gets one, and the tab is recorded", function(
   local tab = last_tab(world)
   S.eq(labels(world), { "shell", "fix", "shut" })
   S.eq(world.queued, { { "web", tab.window_id } })
-  S.eq(result, { path = shut, branch = "shut", session = "alice/web", window_id = tab.window_id })
+  S.eq(result, { path = shut, branch = "shut", session = "alice/web", session_id = "web", window_id = tab.window_id,
+    panes = { { block_id = tab.panes[1].block_id, label = "agent" }, { block_id = tab.panes[2].block_id, label = "shell" } } })
   local e = S.worktrees(web).shut
   S.eq({ e.tab, e.session, e.instance, e.opening }, { tab.window_id, "web", "instance", false })
 end)
@@ -92,6 +93,7 @@ test("a typed name: a worktree is made outside the repository, with an agent bes
   local agent, shell = unpack(last_tab(world).panes)
   S.eq(agent.options, { cwd = result.path, command = { "sh", "-c", "claude" } })
   S.eq(shell.options, { cwd = result.path })
+  S.eq(result.panes, { { block_id = agent.block_id, label = "agent" }, { block_id = shell.block_id, label = "shell" } })
   local e = S.worktrees(web)[id]
   S.eq({ e.owned, e.label, e.tab }, { true, "new one", last_tab(world).window_id })
 end)
@@ -287,6 +289,39 @@ test("from a script: no prompt, and what is on screen stays", function()
   S.fails("use at most 64", world.actions.workspaces_open.run, APP, { name = ("x"):rep(65), repo = web })
 end)
 
+test("from `rex do`, a client with no screen: nothing is shown, and the panes are told", function()
+  local world = start{ open = true }
+  local cli = { client_id = "cli", session_id = "here", block_id = "pane" }
+  local result = world.actions.workspaces_open.run(cli, { name = "task", repo = web })
+  S.eq(world.queued, {})
+  S.eq(result.session_id, "web")
+  S.eq(result.window_id, last_tab(world).window_id)
+  S.eq(result.panes[1].label, "agent")
+  S.eq(result.panes[1].block_id, last_tab(world).panes[1].block_id)
+  -- A tab that is open already, too
+  result = world.actions.workspaces_open.run(cli, { path = fix })
+  S.eq({ world.queued, result.window_id, result.panes },
+    { {}, "w2", { { block_id = "b2" }, { block_id = "b3" } } })
+  world.actions.workspaces_open_repo.run(cli, { repo = web })
+  S.eq(world.queued, {})
+end)
+
+test("vars go to the layout, for a new worktree and for one opened again", function()
+  local plugin, seen = nil, {}
+  local world = start({ open = true }, { layout = function(wt)
+    seen[#seen + 1] = wt.vars
+    local prompt = wt.vars.prompt
+    return plugin.pane(wt, prompt and { "claude", "--", prompt } or "claude", { label = "agent" })
+  end })
+  plugin = require("rex-workspaces")
+  local prompt = "it's \"quoted\"\n$HOME `not run`"
+  world.actions.workspaces_open.run(APP, { name = "task", repo = web, vars = { prompt = prompt } })
+  S.eq(last_tab(world).panes[1].options.command, { "claude", "--", prompt })
+  world.actions.workspaces_open.run(APP, { path = shut, vars = { prompt = "again" } })
+  world.actions.workspaces_open.run(APP, { name = "plain", repo = web })
+  S.eq(seen, { { prompt = prompt }, { prompt = "again" }, {} })
+end)
+
 test("a worktree that is there, by its path", function()
   local world = start{ open = true }
   world.actions.workspaces_open.run(APP, { path = shut })
@@ -314,7 +349,7 @@ test("a layout of one's own, given what it needs to know", function()
   plugin = require("rex-workspaces")
   local result = world.actions.workspaces_open.run(APP, { name = "fix it", repo = web })
   S.eq(seen, { id = result.branch, name = "fix it", root = web, repo = "alice/web", path = result.path,
-    branch = result.branch, reopened = false })
+    branch = result.branch, reopened = false, vars = {} })
   local watch, agent = unpack(last_tab(world).panes)
   S.eq(watch.options, { cwd = seen.path, command = { "sh", "-c", "make watch" } })
   S.eq(agent.options.command, { "claude", "--continue" })
@@ -353,6 +388,7 @@ test("a session elsewhere, on an old server: the action is run there, out of sig
   world.answers = { "new" }
   world.actions.workspaces_open_repo.run(away, {})
   world.actions.workspaces_open.run(away, {})
+  world.actions.workspaces_open.run(away, { name = "v", repo = "/there/web", vars = { prompt = "go" } })
   local got = {}
   for i, b in ipairs(world.hidden) do
     local c = b.options.command
@@ -361,6 +397,7 @@ test("a session elsewhere, on an old server: the action is run there, out of sig
   S.eq(got, {
     { "/there/web", "sh", "pane", "open repo", "workspaces_open_repo" },
     { "/there/web", "sh", "pane", "new", "workspaces_open", "name=new", "repo=/there/web" },
+    { "/there/web", "sh", "pane", "v", "workspaces_open", "name=v", "repo=/there/web", 'vars={"prompt":"go"}' },
   })
   S.eq(#world.asked, 1)
 end)
