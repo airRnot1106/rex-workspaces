@@ -25,7 +25,8 @@ package.path = lua .. "?.lua;" .. lua .. "?/init.lua;" .. package.path
 
 local workspaces = require("rex-workspaces")
 workspaces.setup{
-  repos = "ghq list --full-path", -- the repositories to pick from
+  repos = "ghq list --full-path",       -- the repositories to pick from
+  repo_home = "~/src/github.com/you",  -- where a new one is made
 }
 rex.bind("cmd+n", "workspaces_open_repo")
 rex.bind("ctrl+cmd+n", "workspaces_open")
@@ -36,6 +37,7 @@ rex.bind("ctrl+cmd+n", "workspaces_open")
 | `bin` | The CLI, on the machine the session runs on. Default: `rex-workspaces` from PATH, which works on any host the CLI is installed on |
 | `root` | Where worktrees go, as `<root>/<owner>/<repo>/<id>`. Default: `~/.rex/worktrees` |
 | `repos` | A command that prints the repositories to pick from, a path per line: a string for your login shell, or a list. Without it, only the focused pane's repository is offered; a path can be typed either way |
+| `repo_home` | Your own repositories' directory, such as `~/src/github.com/you`. A name typed in the repository picker (`my-new-repo`) is then that directory's `my-new-repo`, and `owner/name` is `name` in the `owner` directory beside it. Without it, only a full path can be typed. A directory under its parent goes by `owner/repo` as its session's name even without an origin |
 | `history` | `function(repo)` returning more directories that conversations about a repository were held in |
 | `base` | What a new branch starts from, in the main checkout. Default: `HEAD` |
 | `layout` | `function(wt)` returning a `rex.layout` for a worktree's tab. `wt` has `id`, `name`, `path`, `branch`, `root`, `repo` and `reopened`. `workspaces.pane(wt, command)` is a pane in the worktree. Default: `claude` beside a shell |
@@ -57,7 +59,7 @@ A checksum taken from the same release only shows that the download matches that
 
 | Action | What it does |
 |---|---|
-| `workspaces_open_repo` | Pick a repository, then go to its session, open one of its worktrees, or make a new one by typing its name |
+| `workspaces_open_repo` | Pick a repository, then go to its session, open one of its worktrees, or make a new one by typing its name. A directory typed that is no repository gets a session too, after making it if it is not there (it asks first) |
 | `workspaces_open` | Make a worktree of the focused pane's repository and open a tab for it; from a pane outside any repository, of the session's repository. With `path`, open that worktree |
 | `workspaces_finish` | Close the focused worktree's tab and remove the worktree, if nothing keeps it. Otherwise say why, and leave the tab |
 

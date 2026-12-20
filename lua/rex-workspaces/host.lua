@@ -43,6 +43,39 @@ end
 
 function M.exists(path) return M.run{ "test", "-d", path } ~= nil end
 
+-- What is at a path that is no repository's, as Git says (not by the words
+-- of its error).
+local LOOK = [[
+d=$1
+if [ -e "$d" ] || [ -L "$d" ]; then
+  [ -d "$d" ] && cd "$d" || { echo other; exit 0; }
+  if [ -e .git ] || git rev-parse --git-dir >/dev/null 2>&1; then echo git; exit 0; fi
+  printf 'plain\t%s\n' "$(pwd -P)"
+  exit 0
+fi
+p=$(dirname "$d")
+while [ ! -d "$p" ]; do p=$(dirname "$p"); done
+if git -C "$p" rev-parse --git-dir >/dev/null 2>&1; then echo inside; else echo missing; fi
+]]
+
+-- Returns "plain" and its real path for a directory in no repository,
+-- "missing" when nothing is there and it would be in none, "inside" when it
+-- would be in one, "git" for something Git takes for a repository, and
+-- "other" for what is no directory or can't be entered.
+function M.look(path)
+  local out, err = M.run{ "sh", "-c", LOOK, "rex-workspaces", path }
+  if out == nil then M.fail("can't look at " .. path .. ": " .. tostring(err)) end
+  local state, real = out:match("^(%a+)\t?(.*)$")
+  return state, real ~= "" and real or nil
+end
+
+-- Makes a directory, and returns its real path.
+function M.make_dir(path)
+  local real, err = M.run{ "sh", "-c", [[mkdir -p "$1" && cd "$1" && pwd -P]], "rex-workspaces", path }
+  if real == nil then M.fail("can't make " .. path .. ": " .. tostring(err)) end
+  return real
+end
+
 -- A typed path, with ~ as the home directory of the session's host.
 function M.expand(path)
   if path ~= "~" and path:sub(1, 2) ~= "~/" then return path end
