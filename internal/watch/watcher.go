@@ -69,6 +69,11 @@ func (w *Watcher) Run(ctx context.Context) error {
 	// Events first, so that none is lost between the reading and them
 	events, err := w.Rex.Events(ctx, w.Session)
 	if err != nil {
+		// Done before the events started (replaced at once): an end like
+		// any other, not a failure
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	w.refresh()
