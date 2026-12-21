@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.4.0](https://github.com/babarot/rex-workspaces/compare/v0.3.0...v0.4.0) - 2026-12-21
+
+### New Features
+- Add workspaces_repos and a skill that hands work to another repository by @babarot in https://github.com/babarot/rex-workspaces/pull/23
+### Bug fixes
+- End the watcher without an error when replaced at start by @babarot in https://github.com/babarot/rex-workspaces/pull/24
+
 ## [v0.3.0](https://github.com/babarot/rex-workspaces/compare/v0.2.1...v0.3.0) - 2026-12-20
 
 ### New Features
