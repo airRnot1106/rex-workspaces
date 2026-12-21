@@ -1,6 +1,6 @@
 ---
 name: rex-workspaces
-description: Hand a piece of work to a new agent in another repository, through rex-workspaces in Rex. Opens a worktree tab in that repository's Rex session, with the request as the agent's first prompt, checks once that it got there, and reports where the tab is, without waiting for the work. Use when the user asks to have another repository do something ("ask <repo> to ...", "open a tab in <repo> for this", "<repo> に依頼して"). Not for reaching an agent that is already working on something, which this skill does not do.
+description: Hand a piece of work to a new agent in another repository, through rex-workspaces in Rex. Opens a worktree tab in that repository's Rex session, with the request as the agent's first prompt, checks once that it got there, and reports where the tab is, without waiting for the work. Use when the user asks to have another repository do something ("ask <repo> to ...", "open a tab in <repo> for this", "have <repo> do this"). Not for reaching an agent that is already working on something, which this skill does not do.
 argument-hint: "[repository] [request]"
 ---
 
@@ -21,18 +21,18 @@ rex do workspaces_repos --json | jq -c '.repos[]'
 Each entry has `path` (the main checkout), `name` (`owner/repo`, the name of its session) and `open` (whether its session is open, with its `session_id`). Match what the user said against `name` and `path`.
 
 - One match: that is the repository.
-- Several: ask the user which, with the paths. Entries with the same `name` are clones of one repository and share its session; the worktree is made from the clone you pick.
+- Several: ask the user which, with the paths (with AskUserQuestion, where the agent has it). Entries with the same `name` are clones of one repository and share its session; the worktree is made from the clone you pick.
 - None: say so and stop.
-- The action fails with `no repos option`: the plugin was set up without a list. Use a path the user gave, if it is a Git repository; otherwise ask for the path.
+- The action fails with `no repos option`: the plugin was set up without a list. Use a path the user gave, if it is a Git repository; otherwise ask the user for the path (with AskUserQuestion, where the agent has it).
 
-If it is the repository this session works in, ask whether a new tab is really wanted: the work could be done here.
+If it is the repository this session works in, ask the user whether a new tab is really wanted (with AskUserQuestion, where the agent has it): the work could be done here.
 
 ## 2. Write the request
 
-The new agent knows nothing of this conversation. Write the request so that it can be read on its own, in the language the user talks to you in:
+The new agent knows nothing of this conversation. It gets the request as the first message of its session, as if the user had typed it, so write it as the user's words to that agent, in the language the user talks to you in, and so that it can be read on its own:
 
 ```markdown
-<First line: what to do, in one sentence>. Sent by the agent in <this repository> on the user's request.
+<First line: what to do, in one sentence>
 
 ## Background
 <Why it is needed, and what the other side can't see from its own repository. Paths in this repository in full>
@@ -42,8 +42,14 @@ The new agent knows nothing of this conversation. Write the request so that it c
 
 ## Done when
 <What finished looks like>
+
+## Where this came from
+<The conversation this was taken out of: this repository, the directory this session works in, and the session's ID and record when the agent has one. Read it when the background above is not enough>
 ```
 
+- The first line is what the work is: the agent may name its session after it, and it is what the user sees first in the tab. Keep where it came from for the last section.
+- Do not write who sends it or on whose behalf. It reaches the agent as the user's own message either way, so such a line changes nothing and only adds noise.
+- Where this came from: give the repository (`owner/repo`) and the directory this session works in (its worktree). In Claude Code, also give the session's ID, `$CLAUDE_CODE_SESSION_ID`, and its record, `~/.claude/projects/*/<ID>.jsonl`; the record is on this machine only, so say which machine when the other session may run elsewhere. Other agents give whatever identifies their session, if anything.
 - Do not write that the user approved what they did not. The new agent asks the user for what needs asking, under its own rules; leave commits, pushes, PRs and releases to them unless the user said otherwise.
 - Write it to a file in a temporary directory, not into a command line, so nothing in it is quoted or expanded.
 
