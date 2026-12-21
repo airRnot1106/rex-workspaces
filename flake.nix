@@ -25,10 +25,11 @@
           ldflags = [ "-s" "-w" "-X main.Version=v${version}" "-X main.Revision=${revision}" ];
           # CI runs the tests, which need git and a Rex-less environment
           doCheck = false;
-          # The plugin, for Rex to load: lua/ goes on package.path
+          # The plugin, for Rex to load: lua/ goes on package.path. And the
+          # skill for agents, in skills/<name>/
           postInstall = ''
             mkdir -p $out/share/rex-workspaces
-            cp -r ${self}/lua $out/share/rex-workspaces/
+            cp -r ${self}/lua ${self}/skills $out/share/rex-workspaces/
           '';
           meta = {
             description = "A Rex session per repository, and in it a tab per Git worktree";

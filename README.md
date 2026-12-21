@@ -2,17 +2,17 @@
 
 A plugin for Rex, the terminal by Superlogical: a session per Git repository, and in it a tab per worktree, laid out as you like (an agent, a shell, an editor). Worktrees are made outside the repository, each on a branch of its own, and removed when their tab is closed, but only once their work is all in Git elsewhere.
 
-It has two parts: the Lua plugin, which Rex loads, and the `rex-workspaces` CLI, which makes, keeps track of and removes the worktrees.
+It has two parts: the Lua plugin, which Rex loads, and the `rex-workspaces` CLI, which makes, keeps track of and removes the worktrees. A skill for coding agents comes with them, to [hand work to another repository](#a-skill-for-agents).
 
 ![⌘N opens a repository as a session; ⌃⌘N starts a worktree in a tab of its own, with Claude Code ready in it](docs/demo.gif)
 
 ## Install
 
-Each way below installs both parts, of the same version. Homebrew and Nix put the CLI in `bin/` and the plugin in `share/rex-workspaces/lua/`.
+Each way below installs both parts, of the same version. Homebrew and Nix put the CLI in `bin/`, the plugin in `share/rex-workspaces/lua/` and the skill in `share/rex-workspaces/skills/`.
 
 - [Homebrew](https://brew.sh/): `brew install babarot/tap/rex-workspaces`. The plugin is in `$(brew --prefix)/share/rex-workspaces/lua/`.
 - [Nix](https://nixos.org/): `nix profile install github:babarot/rex-workspaces`, or the flake as an input: `inputs.rex-workspaces.url = "github:babarot/rex-workspaces";`.
-- A [release](https://github.com/babarot/rex-workspaces/releases): the archive for your OS and CPU has the CLI and `lua/`. Put the CLI on your PATH and `lua/` where you like.
+- A [release](https://github.com/babarot/rex-workspaces/releases): the archive for your OS and CPU has the CLI, `lua/` and `skills/`. Put the CLI on your PATH and `lua/` where you like.
 
 The plugin is needed on the machine whose Rex reads your `init.lua`, and the CLI on every machine a session runs on, found on its PATH. They are the same machine unless you open sessions on another host; then install the CLI there too, of the same version. If the two can't work together, the plugin stops and says which one to update.
 
@@ -42,7 +42,7 @@ rex.bind("ctrl+cmd+n", "workspaces_open")
 | `repo_home` | Your own repositories' directory, such as `~/src/github.com/you`. A name typed in the repository picker (`my-new-repo`) is then that directory's `my-new-repo`, and `owner/name` is `name` in the `owner` directory beside it. Without it, only a full path can be typed. A directory under its parent goes by `owner/repo` as its session's name even without an origin |
 | `history` | `function(repo)` returning more directories that conversations about a repository were held in |
 | `base` | What a new branch starts from, in the main checkout. Default: `HEAD` |
-| `layout` | `function(wt)` returning a `rex.layout` for a worktree's tab. `wt` has `id`, `name`, `path`, `branch`, `root`, `repo`, `reopened` and `vars` (what `workspaces_open` was given as `vars`, else `{}`). `workspaces.pane(wt, command, { label = "agent" })` is a pane in the worktree; `command` is a list, or a string for `sh`, and `label`, optional, names the pane in the action's result. Default: `claude`, labeled `agent`, beside a shell |
+| `layout` | `function(wt)` returning a `rex.layout` for a worktree's tab. `wt` has `id`, `name`, `path`, `branch`, `root`, `repo`, `reopened` and `vars` (what `workspaces_open` was given as `vars`, else `{}`). `workspaces.pane(wt, command, { label = "agent" })` is a pane in the worktree; `command` is a list, or a string for `sh`, and `label`, optional, names the pane in the action's result. Default: `claude`, labeled `agent` and given `wt.vars.prompt` as its first prompt, beside a shell |
 
 ## Verifying a release
 
@@ -63,6 +63,7 @@ A checksum taken from the same release only shows that the download matches that
 |---|---|
 | `workspaces_open_repo` | Pick a repository, then go to its session, open one of its worktrees, or make a new one by typing its name. A directory typed that is no repository gets a session too, after making it if it is not there (it asks first) |
 | `workspaces_open` | Make a worktree of the focused pane's repository and open a tab for it; from a pane outside any repository, of the session's repository. With `name` and `repo`, of that repository with no prompt. With `path`, open that worktree. `vars`, an object, goes to the layout as `wt.vars` |
+| `workspaces_repos` | List the repositories the `repos` option prints, for a script or an agent: no prompt, nothing shown |
 | `workspaces_finish` | Close the focused worktree's tab and remove the worktree, if nothing keeps it. Otherwise say why, and leave the tab |
 
 Each action returns what it opened. `workspaces_open`, and `workspaces_open_repo` when it opens a worktree, return the worktree's `path` and `branch`, its session's name (`session`) and `session_id`, the tab's `window_id`, and its `panes`, each with `block_id` and `label`. A script finds the pane to work in by the label the layout gave it:
@@ -85,13 +86,37 @@ end,
 ```
 
 ```sh
-jq -n --arg prompt "$(cat task.md)" '{name: "task", repo: "/path/to/repo", vars: {prompt: $prompt}}' |
+jq -n --rawfile prompt task.md '{name: "task", repo: "/path/to/repo", vars: {prompt: $prompt}}' |
   rex do workspaces_open --args - --json
+```
+
+The default layout does this already.
+
+`workspaces_repos` returns the repositories the picker offers, in the order `repos` prints them, each with its `path`, its session's `name` (`owner/repo`, as the session is named), and whether that session is `open`, with its `session_id` when it is. Clones of one repository have the same `name` and share its session. Without `repos` it fails, as the picker's fallback, the focused pane's repository, is no list. When `repos` prints nothing, `repos` comes as `{}`: Rex can't tell an empty list from an empty object.
+
+```json
+{
+  "repos": [
+    { "path": "/Users/you/src/github.com/you/web", "name": "you/web", "open": true, "session_id": "session:01a2..." },
+    { "path": "/Users/you/src/github.com/you/api", "name": "you/api", "open": false }
+  ]
+}
 ```
 
 A new worktree gets an ID made up for it (`brave-harbor-0d49`), used for its directory and its branch; the name you type only names its tab, and you can type the same name twice.
 
 The repository picker puts the one the focused pane is in first, worktree or not, so Return alone goes there. The picker lists a repository's worktrees with what is going on in each: what the agent in it is doing, `no tab` for one without a tab (picking it opens one), and `kept: <reason>` for one kept when its tab was closed. The icon tells them apart at a glance: a branch for one with a tab, a folder for one without, a package for one kept, and a clock for one being opened.
+
+## A skill for agents
+
+`skills/rex-workspaces/SKILL.md` is a skill for coding agents that read skills as `SKILL.md` (Claude Code among them). With it, an agent hands a piece of work to another repository when asked to ("ask the api repository to ..."): it picks the repository from `workspaces_repos`, asking you when more than one fits, writes a request the new agent can read on its own, opens a worktree tab in that repository's session with `workspaces_open`, passing the request as `vars.prompt`, and reads the new agent's pane once to see that the request got there. It reports where the tab is and does not wait for the work. It does not send anything to an agent already at work.
+
+Install it where your agent reads skills, for Claude Code `~/.claude/skills/rex-workspaces/` (a link to the installed one keeps it at the plugin's version). It counts on two things from the layout:
+
+- The agent's pane is labeled `agent` (`workspaces.pane(wt, command, { label = "agent" })`).
+- The agent is given `wt.vars.prompt`, when there is one, as its first prompt, as in [the example above](#actions).
+
+The default layout does both. With a layout of your own that doesn't, the skill opens the tab and says the request was not handed over, rather than typing it in.
 
 ## When a worktree is removed
 

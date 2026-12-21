@@ -26,7 +26,7 @@ builds:
 
 archives:
   # The CLI and the Lua plugin of the same version, together: the plugin is
-  # lua/, to put on Rex's package.path
+  # lua/, to put on Rex's package.path. skills/ is the skill for agents
   - id: archive
     formats: ["tar.gz"]
     name_template: >-
@@ -35,6 +35,7 @@ archives:
       {{- .Arch }}
     files:
       - lua/**
+      - skills/**
       - README.md
       - LICENSE
 
@@ -83,9 +84,10 @@ brews:
     description: A Rex plugin that opens a session per Git repository and a tab per worktree
     license: MIT
     url_template: "https://github.com/babarot/rex-workspaces/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
-    # The plugin goes where the Nix package puts it: share/rex-workspaces/lua
+    # The plugin and the skill go where the Nix package puts them:
+    # share/rex-workspaces/lua and share/rex-workspaces/skills
     install: |
       bin.install "rex-workspaces"
-      pkgshare.install "lua"
+      pkgshare.install "lua", "skills"
     test: |
       system "#{bin}/rex-workspaces", "version"

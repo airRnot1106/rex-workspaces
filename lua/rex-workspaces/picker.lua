@@ -22,10 +22,8 @@ local function focused_repo(ctx, strict)
   return repo and repo.root
 end
 
--- The repositories to choose from: what the repos option prints, or without
--- it the one the focused pane is in (here).
-local function choices(here, repos)
-  if repos == nil then return here and { here } or {} end
+-- The repositories the repos option prints, a path each.
+function M.listed(repos)
   if type(repos) == "string" then
     -- A login shell, as the Rex server may have been started without your PATH
     repos = { "sh", "-c", [[exec "${SHELL:-sh}" -lc "$1"]], "rex-workspaces", repos }
@@ -35,6 +33,13 @@ local function choices(here, repos)
   local paths = {}
   for path in out:gmatch("[^\n]+") do paths[#paths + 1] = path end
   return paths
+end
+
+-- The repositories to choose from: what the repos option prints, or without
+-- it the one the focused pane is in (here).
+local function choices(here, repos)
+  if repos == nil then return here and { here } or {} end
+  return M.listed(repos)
 end
 
 -- Asks for a worktree's name until it is a good one. typed is what the field

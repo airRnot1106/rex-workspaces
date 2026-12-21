@@ -25,8 +25,11 @@ local M = {}
 -- A pane in the worktree, for layouts.
 M.pane = worktree.pane
 
+-- Claude Code, given wt.vars.prompt as its first prompt, beside a shell.
 local function default_layout(wt)
-  return rex.layout.horizontal(0.6, M.pane(wt, "claude", { label = "agent" }), M.pane(wt))
+  local prompt = wt.vars and wt.vars.prompt
+  local agent = type(prompt) == "string" and prompt ~= "" and { "claude", "--", prompt } or "claude"
+  return rex.layout.horizontal(0.6, M.pane(wt, agent, { label = "agent" }), M.pane(wt))
 end
 
 -- opts.bin     the rex-workspaces CLI on the session's host ("rex-workspaces",
@@ -50,7 +53,8 @@ end
 -- opts.layout  function(wt) returning a rex.layout; wt has id, name (its
 --              tab's), path, branch, root (the main checkout), repo
 --              (owner/repo), reopened (whether it was there before) and vars
---              (what workspaces_open was given as vars, else empty)
+--              (what workspaces_open was given as vars, else empty). Default:
+--              claude, labeled agent and given vars.prompt, beside a shell
 function M.setup(opts)
   opts = opts or {}
   local base = opts.base or "HEAD"
@@ -220,6 +224,27 @@ function M.setup(opts)
       local session_id, label = sessions.open(repo.root)
       sessions.show(ctx, session_id)
       return { session_id = session_id, label = label }
+    end,
+  }
+
+  rex.action{
+    name = "workspaces_repos",
+    title = "Workspaces: List Repositories",
+    description = "List the repositories the repos option names, each with its session's name and whether it is open",
+    keywords = "git project list",
+    run = function(ctx)
+      if opts.repos == nil then
+        host.fail("no repos option: set repos in setup to list the repositories")
+      end
+      if host.needs_hand_over(ctx) then host.fail("list them on the session's host") end
+      local paths = picker.listed(opts.repos)
+      local names, open = sessions.labels(paths), sessions.ids()
+      local repos = {}
+      for i, path in ipairs(paths) do
+        local session_id = open[names[path]]
+        repos[i] = { path = path, name = names[path], open = session_id ~= nil, session_id = session_id }
+      end
+      return { repos = repos }
     end,
   }
 
