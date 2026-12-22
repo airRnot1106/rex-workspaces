@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.4.1](https://github.com/babarot/rex-workspaces/compare/v0.4.0...v0.4.1) - 2026-12-22
+
+### Bug fixes
+- Show the session opened from an app on another machine by @babarot in https://github.com/babarot/rex-workspaces/pull/29
+### Improvements
+- Leave a shell in the agent's pane when Claude Code ends by @babarot in https://github.com/babarot/rex-workspaces/pull/28
+### Refactorings
+- Mark code kept for older versions of Rex by @babarot in https://github.com/babarot/rex-workspaces/pull/30
+
 ## [v0.4.0](https://github.com/babarot/rex-workspaces/compare/v0.3.0...v0.4.0) - 2026-12-21
 
 ### New Features
