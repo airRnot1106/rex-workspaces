@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-marks=$(git grep -n --untracked 'compat(rex' -- . ':!scripts/compat-check.sh' ':!README.md' || true)
+marks=$(git grep -n --untracked 'compat(rex' -- . ':!scripts/compat-check.sh' ':!*.md' || true)
 if [ "${1:-}" = --list ]; then
   [ -z "$marks" ] || printf '%s\n' "$marks"
   exit
