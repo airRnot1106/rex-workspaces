@@ -37,6 +37,7 @@ archives:
       - lua/**
       - skills/**
       - README.md
+      - docs/*.md
       - LICENSE
 
 changelog:
