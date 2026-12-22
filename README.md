@@ -42,7 +42,7 @@ rex.bind("ctrl+cmd+n", "workspaces_open")
 | `repo_home` | Your own repositories' directory, such as `~/src/github.com/you`. A name typed in the repository picker (`my-new-repo`) is then that directory's `my-new-repo`, and `owner/name` is `name` in the `owner` directory beside it. Without it, only a full path can be typed. A directory under its parent goes by `owner/repo` as its session's name even without an origin |
 | `history` | `function(repo)` returning more directories that conversations about a repository were held in |
 | `base` | What a new branch starts from, in the main checkout. Default: `HEAD` |
-| `layout` | `function(wt)` returning a `rex.layout` for a worktree's tab. `wt` has `id`, `name`, `path`, `branch`, `root`, `repo`, `reopened` and `vars` (what `workspaces_open` was given as `vars`, else `{}`). `workspaces.pane(wt, command, { label = "agent" })` is a pane in the worktree; `command` is a list, or a string for `sh`, and `label`, optional, names the pane in the action's result. Default: `claude`, labeled `agent` and given `wt.vars.prompt` as its first prompt, beside a shell |
+| `layout` | `function(wt)` returning a `rex.layout` for a worktree's tab. `wt` has `id`, `name`, `path`, `branch`, `root`, `repo`, `reopened` and `vars` (what `workspaces_open` was given as `vars`, else `{}`). `workspaces.pane(wt, command, { label = "agent" })` is a pane in the worktree; `command` is a list, or a string for `sh`, and `label`, optional, names the pane in the action's result. Default: `claude`, labeled `agent` and given `wt.vars.prompt` as its first prompt, beside a shell; when `claude` ends, its pane goes on as a shell |
 
 ## Verifying a release
 
@@ -75,12 +75,13 @@ rex do workspaces_open name=fix-login repo=~/src/github.com/you/web --json |
 
 The tab is shown in the app the action ran in. Run from `rex do`, which is no app, it is opened without changing what is on screen; with `-C`, in that app.
 
-A layout can take a first prompt for the agent from `vars`. Its command is a list, so the prompt reaches the agent as it was typed, quotes and newlines included; pass `vars` with `--args`, from a file or stdin, to keep it out of the shell's quoting:
+A layout can take a first prompt for the agent from `vars`. The prompt is an argument of its own in the command's list, not part of the script `sh` runs, so it reaches the agent as it was typed, quotes and newlines included; pass `vars` with `--args`, from a file or stdin, to keep it out of the shell's quoting:
 
 ```lua
 layout = function(wt)
   local prompt = wt.vars.prompt
-  local agent = prompt and { "claude", "--", prompt } or "claude"
+  local run = [[claude "$@"; exec "${SHELL:-/bin/sh}" -l]]
+  local agent = prompt and { "sh", "-c", run, "sh", "--", prompt } or run
   return rex.layout.horizontal(0.6, workspaces.pane(wt, agent, { label = "agent" }), workspaces.pane(wt))
 end,
 ```
@@ -89,6 +90,8 @@ end,
 jq -n --rawfile prompt task.md '{name: "task", repo: "/path/to/repo", vars: {prompt: $prompt}}' |
   rex do workspaces_open --args - --json
 ```
+
+Rex closes a pane when its program ends. The `exec` after `claude` leaves your shell in the pane instead, so you can quit the agent and start it again there; with `claude` alone as the command, quitting it closes the pane.
 
 The default layout does this already.
 

@@ -81,6 +81,9 @@ test("a worktree without a tab: it gets one, and the tab is recorded", function(
   S.eq({ e.tab, e.session, e.instance, e.opening }, { tab.window_id, "web", "instance", false })
 end)
 
+-- What the default layout runs: the pane is a shell once Claude Code ends
+local AGENT = [[claude "$@"; exec "${SHELL:-/bin/sh}" -l]]
+
 test("a typed name: a worktree is made outside the repository, with an agent beside a shell", function()
   local world = start{ open = true }
   local result = pick(world, { text = "new one" })
@@ -91,7 +94,7 @@ test("a typed name: a worktree is made outside the repository, with an agent bes
   S.eq(S.sh('git -C "$1" symbolic-ref --short HEAD', result.path), id)
   S.eq(labels(world), { "shell", "fix", "new one" })
   local agent, shell = unpack(last_tab(world).panes)
-  S.eq(agent.options, { cwd = result.path, command = { "sh", "-c", "claude" } })
+  S.eq(agent.options, { cwd = result.path, command = { "sh", "-c", AGENT } })
   S.eq(shell.options, { cwd = result.path })
   S.eq(result.panes, { { block_id = agent.block_id, label = "agent" }, { block_id = shell.block_id, label = "shell" } })
   local e = S.worktrees(web)[id]
@@ -326,11 +329,11 @@ test("the default layout gives vars.prompt to Claude Code as its first prompt", 
   local world = start{ open = true }
   local prompt = "it's \"quoted\"\n$HOME `not run`"
   local result = world.actions.workspaces_open.run(APP, { name = "task", repo = web, vars = { prompt = prompt } })
-  S.eq(last_tab(world).panes[1].options.command, { "claude", "--", prompt })
+  S.eq(last_tab(world).panes[1].options.command, { "sh", "-c", AGENT, "sh", "--", prompt })
   S.eq(result.panes[1].label, "agent")
   -- No prompt, or an empty one: Claude Code waits for one
   world.actions.workspaces_open.run(APP, { name = "plain", repo = web, vars = { prompt = "" } })
-  S.eq(last_tab(world).panes[1].options.command, { "sh", "-c", "claude" })
+  S.eq(last_tab(world).panes[1].options.command, { "sh", "-c", AGENT })
 end)
 
 test("the repositories, each with its session's name and whether it is open", function()
