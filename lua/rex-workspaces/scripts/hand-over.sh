@@ -2,6 +2,7 @@
 # Runs an action on the session's host, for the app that owns the pane the
 # key was pressed in. It runs in a terminal that is in no tab, as it may wait
 # for an answer; only an error opens a tab, to be read.
+# compat(rex<1.0.2): see needs_hand_over in host.lua.
 # $1: that pane, $2: a label for the tab, the rest: the action.
 # shellcheck disable=SC2016 # expanded by the sh in the tab
 
