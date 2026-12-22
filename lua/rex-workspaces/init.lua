@@ -25,10 +25,15 @@ local M = {}
 -- A pane in the worktree, for layouts.
 M.pane = worktree.pane
 
--- Claude Code, given wt.vars.prompt as its first prompt, beside a shell.
+-- Claude Code, then your shell in its place: Rex closes a pane when its
+-- program ends, so without the shell, quitting Claude Code closes the pane.
+local AGENT = [[claude "$@"; exec "${SHELL:-/bin/sh}" -l]]
+
+-- Claude Code, given wt.vars.prompt as its first prompt, beside a shell. The
+-- prompt is an argument of sh, not part of its script, so it is not expanded.
 local function default_layout(wt)
   local prompt = wt.vars and wt.vars.prompt
-  local agent = type(prompt) == "string" and prompt ~= "" and { "claude", "--", prompt } or "claude"
+  local agent = type(prompt) == "string" and prompt ~= "" and { "sh", "-c", AGENT, "sh", "--", prompt } or AGENT
   return rex.layout.horizontal(0.6, M.pane(wt, agent, { label = "agent" }), M.pane(wt))
 end
 
@@ -54,7 +59,8 @@ end
 --              tab's), path, branch, root (the main checkout), repo
 --              (owner/repo), reopened (whether it was there before) and vars
 --              (what workspaces_open was given as vars, else empty). Default:
---              claude, labeled agent and given vars.prompt, beside a shell
+--              claude, labeled agent and given vars.prompt, beside a shell;
+--              its pane goes on as a shell when claude ends
 function M.setup(opts)
   opts = opts or {}
   local base = opts.base or "HEAD"
