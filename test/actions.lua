@@ -447,6 +447,39 @@ test("a session elsewhere, on an old server: the action is run there, out of sig
   S.eq(#world.asked, 1)
 end)
 
+-- hand-over.sh, run against a rex that answers `do` with result, or fails
+-- with it. Returns the commands it ran after the action.
+local function hand_over(result, code)
+  local bin, ran = S.tmp .. "/hand-over", S.tmp .. "/hand-over/ran"
+  S.sh('rm -rf "$1" && mkdir -p "$1"', bin)
+  S.write(bin .. "/result", result)
+  S.write(bin .. "/rex", ([[#!/bin/sh
+case $* in
+  "block inspect"*) echo '{ "owner": "client:app" }' ;;
+  *workspaces_open*) cat %s >&%d; exit %d ;;
+  *) printf '%%s\n' "$*" >>%s ;;
+esac
+]]):format(S.quote(bin .. "/result"), code and 2 or 1, code or 0, S.quote(ran)))
+  S.sh('chmod +x "$1/rex"; touch "$1/ran"', bin)
+  S.sh('PATH="$1:$PATH" sh "$2" pane label workspaces_open_repo', bin,
+    "../lua/rex-workspaces/scripts/hand-over.sh")
+  return S.read(ran)
+end
+
+test("handed over: the session or the tab it opened is shown in the app", function()
+  S.eq(hand_over('{\n  "label": "alice/web",\n  "session_id": "session:1"\n}\n'),
+    "-C client:app do session.select session_id=session:1\n")
+  S.eq(hand_over('{\n  "panes": [ { "block_id": "block:1" } ],\n  "session": "alice/web",\n'
+    .. '  "session_id": "session:1",\n  "window_id": "window:1"\n}\n'),
+    "-C client:app do session.select session_id=session:1 window_id=window:1\n")
+end)
+
+test("handed over: cancelled, nothing is shown; failed, a tab says why", function()
+  S.eq(hand_over("null\n"), "")
+  local ran = hand_over("no such repository\n", 1)
+  S.eq({ ran:find("window new label", 1, true), ran:find("no such repository", 1, true) ~= nil }, { 1, true })
+end)
+
 test("a session elsewhere, on a newer server: commands are run on its host", function()
   local world = start{ open = true }
   local count = 0
