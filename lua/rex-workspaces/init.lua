@@ -181,6 +181,7 @@ function M.setup(opts)
     description = "Close the focused worktree's tab and remove the worktree, if its work is all in Git elsewhere",
     keywords = "git worktree done close remove",
     run = function(ctx)
+      -- compat(rex<1.0.2)
       if host.needs_hand_over(ctx) then host.fail("finish it on the session's host") end
       local session_id = ctx.session_id
       local window_id = ctx.block_id and sessions.tab_of(session_id, ctx.block_id)
@@ -206,6 +207,7 @@ function M.setup(opts)
     keywords = "git project worktree",
     args = { repo = "string?" },
     run = function(ctx, args)
+      -- compat(rex<1.0.2)
       if host.needs_hand_over(ctx) then
         -- The focused pane's directory, for when its repository is the choice
         local ok, dir = pcall(host.pane_dir)
@@ -242,6 +244,7 @@ function M.setup(opts)
       if opts.repos == nil then
         host.fail("no repos option: set repos in setup to list the repositories")
       end
+      -- compat(rex<1.0.2)
       if host.needs_hand_over(ctx) then host.fail("list them on the session's host") end
       local paths = picker.listed(opts.repos)
       local names, open = sessions.labels(paths), sessions.ids()
@@ -263,12 +266,14 @@ function M.setup(opts)
     args = { name = "string?", repo = "string?", path = "string?", vars = "object?" },
     run = function(ctx, args)
       local dir = args.path or args.repo or host.pane_dir()
+      -- compat(rex<1.0.2)
       local away = host.needs_hand_over(ctx)
       -- Passed on as the action was given it, when it is run elsewhere. An
       -- empty one is left out, as it may be encoded as [], which is no object
       local vars = args.vars and next(args.vars) and "vars=" .. rex.json.encode(args.vars)
 
       if args.path then
+        -- compat(rex<1.0.2)
         if away then
           return host.hand_over(ctx, args.path:match("([^/]+)$"), dir, "workspaces_open", "path=" .. args.path, vars)
         end
@@ -301,6 +306,7 @@ function M.setup(opts)
         if name == nil then return end
       end
 
+      -- compat(rex<1.0.2)
       if away then
         return host.hand_over(ctx, name ~= "" and name or "worktree", dir, "workspaces_open",
           "name=" .. name, "repo=" .. dir, vars)

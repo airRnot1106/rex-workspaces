@@ -426,6 +426,7 @@ test("a bare repository is refused", function()
     { name = "fix", repo = S.tmp .. "/origin/alice/web" })
 end)
 
+-- compat(rex<1.0.2)
 test("a session elsewhere, on an old server: the action is run there, out of sight", function()
   local away = { client_id = "app", session_id = "here", block_id = "pane", server = "studio" }
   local world = start{}
@@ -449,6 +450,7 @@ end)
 
 -- hand-over.sh, run against a rex that answers `do` with result, or fails
 -- with it. Returns the commands it ran after the action.
+-- compat(rex<1.0.2): this and the tests of it
 local function hand_over(result, code)
   local bin, ran = S.tmp .. "/hand-over", S.tmp .. "/hand-over/ran"
   S.sh('rm -rf "$1" && mkdir -p "$1"', bin)

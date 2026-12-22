@@ -26,11 +26,16 @@ go test -race ./... -coverprofile=coverage.out -covermode=atomic
 '''
 
 [tasks.lint]
-description = "Run golangci-lint, and check that go.mod and go.sum are tidy"
+description = "Run golangci-lint, and check that go.mod and go.sum are tidy and that no code is left for a Rex no longer supported"
 run = '''
 golangci-lint run ./...
 go mod tidy -diff
+scripts/compat-check.sh
 '''
+
+[tasks.compat]
+description = "List the code that is only for older versions of Rex"
+run = "scripts/compat-check.sh --list"
 
 [tasks.vuln]
 description = "Check the dependencies and the standard library for known vulnerabilities"

@@ -147,7 +147,7 @@ The branch is kept when a commit is only on it, or when it is checked out elsewh
 
 ## Requirements
 
-- Rex, with the CLI and `rex` on PATH on the session's machine
+- Rex 1.0.1 or later, with the CLI and `rex` on PATH on the session's machine
 - Git
 - `lsof` and `ps`
 - Perl, for when you last talked with an agent in a worktree (optional)
@@ -158,3 +158,5 @@ The branch is kept when a commit is only on it, or when it is checked out elsewh
 `mise tasks` lists the tasks: `mise run test`, `mise run test:lua`, `mise run lint` and `mise run vuln` are what CI runs.
 
 The watcher's tests read what Rex printed, kept in `internal/watch/testdata/rex`. CI has no Rex, so before a release and after updating Rex, run `mise run test:rex` against yours: it says whether Rex still answers the same. If it doesn't, `mise run test:rex:capture` captures it again, in a session of its own; read the diff, then run the tests.
+
+`MIN_REX` is the oldest Rex server supported. Code that only an older server needs is marked `compat(rex<X.Y.Z)`, with the first version that doesn't need it; `mise run compat` lists the marks. To stop supporting a version, raise `MIN_REX` and the version under Requirements: `mise run lint` then fails until the code marked for it is gone. At run time, look for the feature itself (`if rex.exec.session`), not the version, so that previews work too.

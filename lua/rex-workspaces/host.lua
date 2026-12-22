@@ -11,9 +11,10 @@ M.SHELL = "com.superlogical.terminal.shell"
 function M.fail(message) error("rex-workspaces: " .. message, 0) end
 
 -- Run a command on the session's host. Returns trimmed output, or nil, the
--- error text and the exit code. Rex servers before 1.0.2 have no rex.exec.session; the
--- action hands a remote session over (M.hand_over) before it gets here, so
--- rex.exec, which runs on this machine, is then the same host.
+-- error text and the exit code.
+-- compat(rex<1.0.2): without rex.exec.session, the action hands a remote
+-- session over (M.hand_over) before it gets here, so rex.exec, which runs on
+-- this machine, is then the same host. Drop the rex.exec branch.
 function M.run(argv)
   local r, err, out
   if rex.exec.session then
@@ -83,10 +84,13 @@ function M.expand(path)
 end
 
 -- Whether the session is on another machine and nothing can be run there
--- from here (rex.exec.session is missing).
+-- from here.
+-- compat(rex<1.0.2): rex.exec.session is missing. Drop this, M.hand_over,
+-- hand-over.sh, and what the actions do with them.
 function M.needs_hand_over(ctx) return ctx.server ~= nil and not rex.exec.session end
 
 -- Runs an action there instead, as hand-over.sh says.
+-- compat(rex<1.0.2)
 function M.hand_over(ctx, label, dir, ...)
   local block, err = rex.session.new_block{
     flavor = M.SHELL,
